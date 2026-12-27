@@ -90,6 +90,13 @@ static void swipe_up(lv_indev_t *indev, int x, int y_from, int y_to) {
 // Dialog frost is a no-op here: these suites substitute the theme engine.
 void theme_glass_dialog(lv_obj_t *obj) { (void)obj; }
 
+// Stands in for the A-Z strip: once it is being slid, the press is its own.
+static bool strip_claims;
+static void strip_cb(lv_event_t *e) {
+	(void)e;
+	if (strip_claims) switcher_claim_press();
+}
+
 int main(void) {
 	char dir[] = "/tmp/sonix-home-swipe-XXXXXX";
 	assert(mkdtemp(dir));
@@ -153,6 +160,29 @@ int main(void) {
 	swipe_up(indev, 120, 300, 180);
 	assert(lv_screen_active() == subpage);
 	swipe_up(indev, 120, 220, 100);
+	assert(lv_screen_active() == main_menu_screen);
+
+	// A control that is slid itself keeps the press: no swipe home, and no swipe
+	// back when the finger veers off sideways. Unclaimed, the same slide leaves.
+	lv_obj_t *strip = lv_obj_create(subpage);
+	lv_obj_set_scrollable(strip, false);
+	lv_obj_set_size(strip, 14, 290);
+	lv_obj_align(strip, LV_ALIGN_TOP_RIGHT, 0, 0);
+	lv_obj_add_event_cb(strip, strip_cb, LV_EVENT_PRESSING, NULL);
+	switcher_attach_back_gesture(strip);
+	switch_screen(subpage);
+	lv_obj_update_layout(subpage);
+	strip_claims = true;
+	swipe_up(indev, 234, 220, 100);
+	assert(lv_screen_active() == subpage);
+	read_at(indev, 228, 220, LV_INDEV_STATE_PRESSED);
+	read_at(indev, 228, 214, LV_INDEV_STATE_PRESSED);
+	read_at(indev, 239, 215, LV_INDEV_STATE_PRESSED);
+	assert(!switcher_back_drag_active());
+	read_at(indev, 239, 215, LV_INDEV_STATE_RELEASED);
+	assert(lv_screen_active() == subpage);
+	strip_claims = false;
+	swipe_up(indev, 234, 220, 100);
 	assert(lv_screen_active() == main_menu_screen);
 
 	lv_deinit();

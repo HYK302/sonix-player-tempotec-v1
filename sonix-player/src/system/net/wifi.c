@@ -134,9 +134,11 @@ static bool bluetooth_streaming(void) { return __atomic_load_n(&g_bt_streaming, 
 #define ASSOC_PARKED_MS 10000
 
 // Signal thresholds, in dBm, for the four glyphs (zero / low / high / max).
-#define RSSI_MAX_DBM (-55)
-#define RSSI_HIGH_DBM (-67)
-#define RSSI_LOW_DBM (-80)
+// -67 is already a good link, so it earns the full arc: with stricter limits an
+// ordinary connection was drawn mostly faded and read as not connected.
+#define RSSI_MAX_DBM (-67)
+#define RSSI_HIGH_DBM (-75)
+#define RSSI_LOW_DBM (-85)
 
 // ---------------------------------------------------------------------------
 // state, shared between the worker and the interface thread

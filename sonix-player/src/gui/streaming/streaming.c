@@ -20,6 +20,7 @@
 #include "src/gui/streaming/soundcloudpage.h"
 #include "src/gui/streaming/tidalpage.h"
 #include "src/gui/streaming/subsonicpage.h"
+#include "src/gui/streaming/ytmusic_icon.h"
 #include "src/gui/streaming/ytmusicpage.h"
 #include "src/system/addons/addons.h"
 #include "src/system/device/system.h"
@@ -47,7 +48,7 @@ static const streaming_item_t tokyo_items[] = {
 	{"soundcloud", &icon_soundcloud_mark, THEME_SEMANTIC_AMBER, &soundcloud_screen, "soundcloud"},
 	{"tidal", &icon_tidal_mark, THEME_SEMANTIC_CYAN, &tidal_screen, "tidal"},
 	{"qobuz", &icon_qobuz_mark, THEME_SEMANTIC_PURPLE, &qobuz_screen, "qobuz"},
-	{"YouTube Music", &icon_music_note, THEME_SEMANTIC_RED, &ytmusic_screen, "ytmusic"},
+	{"YouTube Music", &icon_ytmusic_mark, THEME_SEMANTIC_RED, &ytmusic_screen, "ytmusic"},
 	{"subsonic", &icon_music_note, THEME_SEMANTIC_BLUE, &subsonic_screen, "subsonic"},
 	{"jellyfin", &icon_jellyfin_mark, THEME_SEMANTIC_PURPLE, &jellyfin_screen, "jellyfin"},
 	{"Network folders", &icon_sub_folders_glyph, THEME_SEMANTIC_CYAN, &networkmusic_screen, NULL},
@@ -130,7 +131,7 @@ void streaming_init(gui_config_t *cfg) {
 		{"podcasts", &icon_menu_podcast, &podcast_screen, NULL},
 		{"subsonic", &icon_menu_streaming, &subsonic_screen, NULL},
 		{"jellyfin", &icon_jellyfin_menu, &jellyfin_screen, NULL},
-		{"YouTube Music", &icon_music_note, &ytmusic_screen, NULL},
+		{"YouTube Music", &icon_ytmusic_menu, &ytmusic_screen, NULL},
 		{"Network folders", &icon_menu_sub_folders, &networkmusic_screen, NULL},
 		{"Listen Together", &icon_menu_streaming, &listentogether_screen, NULL},
 	};

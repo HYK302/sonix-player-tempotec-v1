@@ -79,6 +79,8 @@ bool player_sheet_drag_active(void) { return false; }
 void player_sheet_attach_drag(lv_obj_t *obj, bool opening) { (void)obj; (void)opening; }
 bool switcher_back_drag_active(void) { return false; }
 void switcher_attach_back_gesture(lv_obj_t *screen) { (void)screen; }
+static int press_claims;
+void switcher_claim_press(void) { press_claims++; }
 void switcher_mark_fresh_start(lv_obj_t *screen) { (void)screen; }
 void switch_screen(lv_obj_t *target) {
 	if (target) {
@@ -680,7 +682,9 @@ int main(void) {
 	lv_tick_inc(30);
 	ptr_y = oa.y1 + ((la.y2 - oa.y1) * 19 + 29) / 60; // the middle of the 10th of 30
 	ptr_state = LV_INDEV_STATE_PRESSED;
+	press_claims = 0;
 	lv_indev_read(indev);
+	assert(press_claims == 1); // the slide is the strip's, not the page's swipe home
 	lv_tick_inc(30);
 	ptr_state = LV_INDEV_STATE_RELEASED;
 	lv_indev_read(indev);

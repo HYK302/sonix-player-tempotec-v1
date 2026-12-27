@@ -130,6 +130,12 @@ void back_btn_hide_on_screen(lv_obj_t *screen, bool hidden);
 // a sideways drag is the app's input, not a request to leave.
 void back_gesture_blocked(bool blocked);
 
+// Takes the current press away from the page's own gestures, the swipe back and
+// the swipe up to the main menu, until the next press. For a control that is
+// itself dragged: sliding up the A-Z strip is not a request to go home. A swipe
+// back already under way is left to finish.
+void switcher_claim_press(void);
+
 // Marks `screen` as having been opened from the player's own menu: backing
 // out of it reopens the player instead of just popping the history. Cleared
 // automatically once consumed, on any jump to the main menu, and by

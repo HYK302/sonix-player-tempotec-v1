@@ -2606,6 +2606,7 @@ static void index_bar_cb(lv_event_t *e) {
 	}
 
 	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+		switcher_claim_press(); // nor does a flick too quick to engage go home
 		lv_indev_t *indev = lv_indev_active();
 		if (code == LV_EVENT_RELEASED && !p->index_engaged && indev && lv_event_get_current_target(e) == p->index_bar) {
 			// It never moved: a tap on a letter, which is the other way the
@@ -2648,6 +2649,7 @@ static void index_bar_cb(lv_event_t *e) {
 			return; // not enough to tell yet
 		}
 		p->index_engaged = true;
+		switcher_claim_press(); // sliding up the strip is not the swipe home
 	}
 
 	index_go_at(p, point);

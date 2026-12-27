@@ -474,6 +474,13 @@ void back_gesture_blocked(bool blocked) {
 	}
 }
 
+void switcher_claim_press(void) {
+	home_swiping = false;
+	if (!back_drag_engaged) {
+		back_dragging = false;
+	}
+}
+
 static void back_drag_cb(lv_event_t *e) {
 	if (back_gesture_off) {
 		return;

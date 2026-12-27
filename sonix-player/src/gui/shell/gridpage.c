@@ -16,6 +16,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/gui/streaming/jellyfin_icon.h"
 #include "src/gui/streaming/soundcloud_icon.h"
+#include "src/gui/streaming/ytmusic_icon.h"
 #include "src/system/core/lang.h"
 
 #define GRID_GAP 14
@@ -303,6 +304,7 @@ static bool gridpage_tokyo_icon(const char *label, const lv_image_dsc_t **icon, 
 		{"tidal", &icon_tidal_mark, THEME_SEMANTIC_CYAN},
 		{"qobuz", &icon_qobuz_mark, THEME_SEMANTIC_PURPLE},
 		{"soundcloud", &icon_soundcloud_mark, THEME_SEMANTIC_AMBER},
+		{"YouTube Music", &icon_ytmusic_mark, THEME_SEMANTIC_RED},
 		{"ytmusic_explore", &icon_yt_explore_glyph, THEME_SEMANTIC_PURPLE},
 		{"ytmusic_charts", &icon_yt_charts_glyph, THEME_SEMANTIC_AMBER},
 		{"ytmusic_favourites", &icon_yt_favourites_glyph, THEME_SEMANTIC_RED},
@@ -390,10 +392,19 @@ static void gridpage_apply_theme_page(gridpage_theme_page_t *page) {
 		} else {
 			gridpage_classic_icon(page->labels[i], &icon);
 		}
+		bool tint = glyphs;
+		lv_color_t color = theme_semantic_color(tone);
+		// Favourites has no picture of its own, only the white star mask, which
+		// vanishes on a light card: draw it solid and yellow.
+		if (!glyphs && icon == &icon_star && !theme_icon_has_art(icon)) {
+			icon = &icon_star_filled;
+			tint = true;
+			color = lv_color_make(245, 184, 0);
+		}
 		int icon_size = tokyo ? (compact_grid() ? 22 : 42) : (compact_grid() ? COMPACT_TILE_ICON_MAX : 0);
 		// Liquid Glass turns the tinted glyph into an iOS-style app badge inside
 		// gridpage_set_tile_icon_style, so every page gets the same treatment.
-		gridpage_set_tile_icon_style(page->grid, i, icon, icon_size, glyphs, theme_semantic_color(tone), false);
+		gridpage_set_tile_icon_style(page->grid, i, icon, icon_size, tint, color, false);
 		gridpage_set_tile_orientation(page->grid, i, horizontal);
 
 		lv_obj_t *tile = lv_obj_get_child(page->grid, i);

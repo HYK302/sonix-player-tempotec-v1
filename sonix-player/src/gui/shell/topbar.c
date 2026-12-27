@@ -611,11 +611,10 @@ void topbar_refresh_radios(void) {
 			lv_obj_set_hidden(wifi_icon, false);
 
 			if (status.state == WIFI_STATE_CONNECTED) {
-				// Connected: the arc shows the signal strength.
+				// Connected: the arc shows the signal strength. At least one arc is
+				// always solid, because an all-faded glyph means not connected.
 				const lv_image_dsc_t *glyph = &icon_wifi_max;
-				if (status.bars <= 0) {
-					glyph = &icon_wifi_zero;
-				} else if (status.bars == 1) {
+				if (status.bars <= 1) {
 					glyph = &icon_wifi_low;
 				} else if (status.bars == 2) {
 					glyph = &icon_wifi_high;
