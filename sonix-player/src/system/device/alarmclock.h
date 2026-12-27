@@ -21,6 +21,9 @@ typedef struct {
 typedef enum { ALARMCLOCK_NOTHING, ALARMCLOCK_TIMER, ALARMCLOCK_ALARM } alarmclock_event_t;
 typedef enum { ALARMCLOCK_TIMER_IDLE, ALARMCLOCK_TIMER_RUNNING, ALARMCLOCK_TIMER_PAUSED } alarmclock_timer_state_t;
 
+// The local date and time the alarms go by. False while the clock is not set.
+bool alarmclock_now(struct tm *out);
+
 void alarmclock_init(void); // reads the alarms back; after config and clock
 
 int alarmclock_count(void);

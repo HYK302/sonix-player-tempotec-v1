@@ -9,53 +9,81 @@
 
 #include "audio.h"
 #include "src/gui/shell/gui.h"
+#include "src/system/core/utils.h"
 #include "src/system/streaming/radio.h"
 
 #define CHUNK (ALARMSOUND_RATE / 50) // 20 ms
-#define BUFFER_MS 200
+#define BUFFER_MS 300
 #define FADE_CHUNKS 12
 #define START_LEVEL 0.06f // of the full level, -24 dB
 
-// Three notes going up, C5 E5 G5, then a rest.
+// Three notes going up, C5 E5 G5, the last left to ring out, then a rest. All of
+// it falls on whole chunks.
 #define NOTES 3
-#define NOTE_GAP (ALARMSOUND_RATE * 24 / 100)
-#define PATTERN (ALARMSOUND_RATE * 26 / 10)
+#define NOTE_GAP (12 * CHUNK)  // 0.24 s
+#define PATTERN (160 * CHUNK)  // 3.2 s
+#define RELEASE (45 * CHUNK)   // the last 0.9 s of the pattern
 #define ATTACK (ALARMSOUND_RATE * 15 / 1000)
 #define NOTE_LEVEL 0.50f
-static const float note_hz[NOTES] = {523.25f, 659.26f, 783.99f};
+static const struct {
+	float hz, decay_s;
+} notes[NOTES] = {{523.25f, 0.38f}, {659.26f, 0.38f}, {783.99f, 0.62f}};
 
-static float note(float hz, int32_t frame) {
-	float t = (float)frame / ALARMSOUND_RATE;
-	float env = expf(-t / 0.38f);
-	if (frame < ATTACK) {
-		float x = (float)frame / ATTACK;
-		env *= x * x * (3 - 2 * x);
+static float level_at(uint32_t position) {
+	float rise = (float)position / (ALARMSOUND_RATE * ALARMSOUND_RISE_S);
+	return rise >= 1 ? 1 : powf(START_LEVEL, 1 - rise);
+}
+
+// Adds one note to `sum`. The sine and the decay are worked out once and then
+// carried from sample to sample by multiplying: calling sinf() for every sample
+// of three notes is more than the V1's one core should spend on a bell.
+static void add_note(float *sum, int frames, int n, int32_t frame) {
+	double turns = (double)notes[n].hz * frame / ALARMSOUND_RATE;
+	float phase = 6.2831853f * (float)(turns - floor(turns));
+	float turn = 6.2831853f * notes[n].hz / ALARMSOUND_RATE;
+	float s = sinf(phase), c = cosf(phase), turn_s = sinf(turn), turn_c = cosf(turn);
+	float env = NOTE_LEVEL * expf(-(float)frame / (notes[n].decay_s * ALARMSOUND_RATE));
+	float decay = expf(-1 / (notes[n].decay_s * ALARMSOUND_RATE));
+	int32_t end = PATTERN - n * NOTE_GAP;
+
+	for (int i = 0; i < frames; i++, frame++) {
+		float shape = env;
+		if (frame < ATTACK) {
+			float x = (float)frame / ATTACK;
+			shape *= x * x * (3 - 2 * x);
+		} else if (end - frame < RELEASE) {
+			float x = (float)(end - frame) / RELEASE; // down to nothing, with no corner to hear
+			shape *= x * x * (3 - 2 * x);
+		}
+		sum[i] += shape * s * (0.88f + 0.24f * c); // 0.12 of the octave: sin 2x = 2 sin x cos x
+		float next = s * turn_c + c * turn_s;
+		c = c * turn_c - s * turn_s;
+		s = next;
+		env *= decay;
 	}
-	// The rest of the pattern is long enough for the last note to be inaudible
-	// by its end, but not zero: take it there, or it would click.
-	int32_t left = PATTERN - NOTE_GAP * (NOTES - 1) - frame;
-	if (left < ALARMSOUND_RATE / 4) {
-		env *= (float)left / (ALARMSOUND_RATE / 4);
-	}
-	float phase = 6.2831853f * hz * t;
-	return env * (0.88f * sinf(phase) + 0.12f * sinf(2 * phase));
 }
 
 void alarmsound_fill(int16_t *out, int frames, uint32_t position) {
-	for (int i = 0; i < frames; i++) {
-		uint32_t at = position + (uint32_t)i;
-		float rise = (float)at / (ALARMSOUND_RATE * ALARMSOUND_RISE_S);
-		float level = rise >= 1 ? 1 : powf(START_LEVEL, 1 - rise);
-		int32_t local = (int32_t)(at % PATTERN);
-		float sum = 0;
+	while (frames > 0) {
+		int32_t local = (int32_t)(position % PATTERN);
+		int run = CHUNK - local % CHUNK;
+		if (run > frames) {
+			run = frames;
+		}
+		float sum[CHUNK] = {0};
 		for (int n = 0; n < NOTES; n++) {
-			int32_t frame = local - n * NOTE_GAP;
-			if (frame >= 0 && frame < PATTERN - NOTE_GAP * (NOTES - 1)) {
-				sum += note(note_hz[n], frame);
+			if (local >= n * NOTE_GAP) {
+				add_note(sum, run, n, local - n * NOTE_GAP);
 			}
 		}
-		int16_t value = (int16_t)(sum * NOTE_LEVEL * level * ALARMSOUND_PEAK);
-		out[2 * i] = out[2 * i + 1] = value;
+		float level = level_at(position) * ALARMSOUND_PEAK;
+		float step = (level_at(position + (uint32_t)run) * ALARMSOUND_PEAK - level) / run;
+		for (int i = 0; i < run; i++, level += step) {
+			out[2 * i] = out[2 * i + 1] = (int16_t)lrintf(sum[i] * level);
+		}
+		out += 2 * run;
+		position += (uint32_t)run;
+		frames -= run;
 	}
 }
 
@@ -140,6 +168,8 @@ static void ring(void) {
 
 static void *worker(void *unused) {
 	(void)unused;
+	// As the playback thread: the card being drawn must not leave gaps in it.
+	thread_be_realtime("alarmsound", 10);
 	for (;;) {
 		ring();
 		while (!gui_post(put_back, NULL)) {

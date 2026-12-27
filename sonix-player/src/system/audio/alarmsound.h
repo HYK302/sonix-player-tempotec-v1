@@ -13,7 +13,7 @@
 
 #define ALARMSOUND_RATE 48000
 #define ALARMSOUND_RISE_S 8
-#define ALARMSOUND_PEAK 4096 // -18 dBFS
+#define ALARMSOUND_PEAK 6144 // -14.5 dBFS
 
 // Pauses what is playing and rings until stopped; what was playing carries on
 // where it was. Both return at once and are for the UI thread.

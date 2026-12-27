@@ -299,6 +299,13 @@ static void test_timer(void) {
 static void test_alarms(void) {
 	tap(seen(tr("alarm")));
 	assert(lv_screen_active() == alarms_screen && seen(tr("time_alarm_note")));
+	struct tm now;
+	char today[64];
+	assert(alarmclock_now(&now) && now.tm_mon == 2 && now.tm_mday == 4);
+	snprintf(today, sizeof(today), "Wed, Mar 4 · %02d:%02d", now.tm_hour, now.tm_min);
+	assert(seen(today));
+	pass(61000); // it moves on while the page is open
+	assert(!seen(today));
 	shot("alarms-none");
 	tap(seen(tr("time_add_alarm")));
 	assert(lv_screen_active() == alarmedit_screen && lv_roller_get_selected(wheel(0)) == 7);
@@ -361,7 +368,7 @@ static void test_alarms(void) {
 	clock_ok = false;
 	switch_screen(time_screen);
 	switch_screen(alarms_screen);
-	assert(seen(tr("time_clock_not_set")));
+	assert(seen(tr("time_clock_not_set")) && lv_obj_is_hidden(lv_obj_get_child(lv_obj_get_parent(seen(tr("time_clock_not_set"))), 0)));
 	clock_ok = true;
 	switch_screen(time_screen);
 }

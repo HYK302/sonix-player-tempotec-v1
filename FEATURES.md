@@ -351,6 +351,7 @@ a self-signed certificate), and HLS.
   player off ends it.
 - **Alarm** - up to five alarms, each with a time, the days it repeats on (none: it rings once and
   switches itself off) and its own switch. The date and time have to be set.
+  Today's weekday, date and time stand at the top of the page.
 - **When one goes off** - the screen comes on with **Dismiss**, and for an alarm **Snooze 5 min**.
   Music pauses, three soft notes repeat, and the music goes on from the same place once it is
   answered. The power button snoozes an alarm and dismisses a timer. Unanswered, the sound stops after a minute and the

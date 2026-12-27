@@ -85,6 +85,7 @@ bool audio_external_begin_owned(const void *who, int rate, int channels, int bit
 }
 int audio_external_write_owned(const void *who, const void *frames, int count) { return who && frames ? count : 0; }
 void audio_external_end_owned(const void *who) { (void)who; }
+void thread_be_realtime(const char *name, int priority) { assert(name && priority); }
 bool radio_is_playing(void) { return false; }
 bool radio_is_connecting(void) { return false; }
 void radio_stop(void) {}
@@ -276,6 +277,28 @@ static void test_sound(void) {
 	assert(first < full / 5);						// starts far quieter
 	assert(full > ALARMSOUND_PEAK / 3 && full <= ALARMSOUND_PEAK); // moderate, never above the cap
 	assert(step < ALARMSOUND_PEAK / 5);				// no clicks
+
+	// The last note dies away evenly: 60 ms by 60 ms it only gets quieter, by no
+	// more than a little each time, until it is next to nothing at the end.
+	const int start = 4 * PATTERN + 2 * NOTE_GAP, window = 3 * CHUNK;
+	int before = 0, last = 0;
+	for (int at = start + 10 * CHUNK; at + window <= 5 * PATTERN; at += window) {
+		int peak = 0;
+		for (int i = at; i < at + window; i++) {
+			peak = LV_MAX(peak, abs(pcm[i * 2]));
+		}
+		assert(!before || peak <= before);
+		assert(before < 40 || peak > before * 6 / 10);
+		before = last = peak;
+	}
+	assert(last < 4);
+
+	// However it is cut up, it is the same sound.
+	int16_t other[2 * 777];
+	alarmsound_fill(other, 777, 4 * PATTERN + 500);
+	for (int i = 0; i < 2 * 777; i++) {
+		assert(abs(other[i] - pcm[2 * (4 * PATTERN + 500) + i]) <= 1);
+	}
 	free(pcm);
 }
 

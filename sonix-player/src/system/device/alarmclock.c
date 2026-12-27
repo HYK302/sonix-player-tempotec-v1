@@ -37,6 +37,11 @@ static int64_t boot_ms(void) {
 	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
 }
 
+bool alarmclock_now(struct tm *out) {
+	time_t now = time(NULL);
+	return clock_is_set() && localtime_r(&now, out);
+}
+
 static bool valid(const alarmclock_alarm_t *a) {
 	return a->hour >= 0 && a->hour < 24 && a->minute >= 0 && a->minute < 60 && a->days <= ALARMCLOCK_EVERY_DAY;
 }

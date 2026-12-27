@@ -193,10 +193,14 @@ static void timer_loaded_cb(lv_event_t *e) {
 	timer_paint();
 }
 
+static void today_paint(void);
+
 static void timer_tick_cb(lv_timer_t *t) {
 	(void)t;
 	if (lv_screen_active() == timer_screen) {
 		timer_paint();
+	} else if (lv_screen_active() == alarms_screen) {
+		today_paint();
 	}
 }
 
@@ -265,7 +269,7 @@ static void timer_build(gui_config_t *cfg) {
 static struct {
 	lv_obj_t *row, *time, *days, *toggle;
 } alarm_rows[ALARMCLOCK_MAX];
-static lv_obj_t *alarm_add_row, *alarm_note;
+static lv_obj_t *alarm_today, *alarm_add_row, *alarm_note;
 
 static lv_obj_t *edit_h, *edit_m, *edit_ampm, *edit_days, *edit_delete;
 static lv_obj_t *day_pills[7];
@@ -293,7 +297,55 @@ static void days_text(unsigned days, char *out, size_t size) {
 	}
 }
 
+// "Sun, Dec 27 · 14:05", in the order the language writes it: {w} is the day of
+// the week, {d} the day, {n} the month's number, {m} its name, {b} the first
+// three letters of that.
+static void today_paint(void) {
+	struct tm now;
+	bool known = alarmclock_now(&now);
+	lv_obj_set_hidden(alarm_today, !known);
+	if (!known) {
+		return;
+	}
+	const char *month = tr("timeset_month_names");
+	for (int i = 0; i < now.tm_mon && strchr(month, '\n'); i++) {
+		month = strchr(month, '\n') + 1;
+	}
+	int month_len = (int)strcspn(month, "\n");
+
+	char text[128];
+	size_t used = 0;
+	for (const char *p = tr("time_date_format"); *p && used < sizeof(text) - 1;) {
+		char *out = text + used;
+		size_t room = sizeof(text) - used;
+		int wrote = 1;
+		if (p[0] == '{' && p[1] && p[2] == '}') {
+			switch (p[1]) {
+			case 'w': wrote = snprintf(out, room, "%s", tr(DAY_NAMES[(now.tm_wday + 6) % 7])); break;
+			case 'd': wrote = snprintf(out, room, "%d", now.tm_mday); break;
+			case 'n': wrote = snprintf(out, room, "%02d", now.tm_mon + 1); break;
+			case 'm': wrote = snprintf(out, room, "%.*s", month_len, month); break;
+			case 'b': wrote = snprintf(out, room, "%.*s", LV_MIN(month_len, 3), month); break;
+			default: wrote = 0; break;
+			}
+			p += 3;
+		} else {
+			*out = *p++;
+		}
+		used = LV_MIN(used + (size_t)wrote, sizeof(text) - 1);
+	}
+	text[used] = '\0';
+
+	char hm[16];
+	clock_format_hm(hm, sizeof(hm), now.tm_hour, now.tm_min);
+	snprintf(text + used, sizeof(text) - used, " · %s", hm);
+	if (strcmp(lv_label_get_text(alarm_today), text) != 0) {
+		lv_label_set_text(alarm_today, text);
+	}
+}
+
 static void alarms_paint(void) {
+	today_paint();
 	int count = alarmclock_count();
 	for (int i = 0; i < ALARMCLOCK_MAX; i++) {
 		alarmclock_alarm_t a;
@@ -396,6 +448,13 @@ static void edit_delete_cb(lv_event_t *e) {
 
 static void alarms_build(gui_config_t *cfg) {
 	lv_obj_t *page = settingsrow_page(alarms_screen, cfg, "alarm");
+	alarm_today = lv_label_create(page);
+	lv_obj_set_width(alarm_today, lv_pct(100));
+	lv_label_set_long_mode(alarm_today, LV_LABEL_LONG_WRAP);
+	lv_obj_set_style_text_align(alarm_today, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_add_style(alarm_today, &theme_style_text, 0);
+	lv_obj_set_style_text_font(alarm_today, &font_ui_24, 0);
+	lv_obj_set_style_pad_bottom(alarm_today, 4, 0);
 	for (int i = 0; i < ALARMCLOCK_MAX; i++) {
 		void *index = (void *)(intptr_t)i;
 		lv_obj_t *row = card_box(page);
