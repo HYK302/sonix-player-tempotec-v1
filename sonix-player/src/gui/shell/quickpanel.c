@@ -53,6 +53,7 @@
 #include "src/system/device/led.h"
 #include "src/system/device/system.h"
 #include "src/system/playback/playlist.h"
+#include "src/system/playback/sleeptimer.h"
 #include "src/system/device/power.h"
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/qobuzsync.h"
@@ -144,7 +145,7 @@ static lv_obj_t *dlna_btn;
 static lv_obj_t *wifi_transfer_btn;
 static lv_obj_t *gapless_btn;
 static lv_obj_t *airplane_btn, *crossfeed_btn, *soundfield_btn, *replaygain_btn, *mono_btn;
-static lv_obj_t *keylock_btn, *led_btn, *rotate_btn, *screen_off_btn, *power_btn;
+static lv_obj_t *keylock_btn, *led_btn, *rotate_btn, *screen_off_btn, *power_btn, *sleep_btn;
 
 // ---------------------------------------------------------------------------
 // Which buttons the panel carries, and where
@@ -187,6 +188,7 @@ static const char *const button_key[QP_BTN_COUNT] = {
 	[QP_BTN_ROTATE] = "rotate",
 	[QP_BTN_SCREEN_OFF] = "screen_off",
 	[QP_BTN_POWER] = "power",
+	[QP_BTN_SLEEP] = "sleep_timer",
 };
 
 static const char *const button_tag[QP_BTN_COUNT] = {
@@ -214,6 +216,7 @@ static const char *const button_tag[QP_BTN_COUNT] = {
 	[QP_BTN_ROTATE] = "settings_rotate_screen",
 	[QP_BTN_SCREEN_OFF] = "power_screen_off",
 	[QP_BTN_POWER] = "quickpanel_power_menu",
+	[QP_BTN_SLEEP] = "sleep_timer",
 };
 
 static uint8_t slots[QP_SLOT_COUNT];  // the grid, QP_BTN_NONE where it is empty
@@ -1833,17 +1836,55 @@ static uint8_t parse_list(const char *saved, uint8_t *out, uint8_t cap, bool *pl
 //   3  a grid of eight places that can be empty
 //   4  a grid of sixteen places, written without the empty ones at its end and
 //      split over two keys each (see QP_LIST_SPLIT)
+//   5  the sleep timer in the place Screen off had
 //
 // A file older than the current version is brought forward on the way in: at 1
 // crossfade leaves the panel and SonixLink takes the place it had, and below 4
 // the list is poured into the first eight places, anything past the eighth
 // going out with the rest. The other eight start empty: the panel a file of
-// that age describes is the panel it keeps.
+// that age describes is the panel it keeps. Below 5 the sleep timer is given its
+// place, see sleep_timer_into_grid().
 //
 // Nothing is written here. The move is worked out again at every start until
 // the page is used, and then saved with the rest -- a boot that changes nothing
 // has no business writing to the card.
-#define QP_LAYOUT_VERSION 4
+#define QP_LAYOUT_VERSION 5
+
+// The sleep timer's way into a panel arranged before it had a button: the place
+// of Screen off, which the power key does as well, and otherwise the first empty
+// one. A full panel without Screen off is left as it is. Whatever gives up its
+// place takes the timer's in the list of the ones left out, so every button
+// stays in exactly one of the two.
+static void sleep_timer_into_grid(void) {
+	int at = -1;
+	for (int i = 0; i < QP_SLOT_COUNT; i++) {
+		if (slots[i] == QP_BTN_SLEEP) {
+			return;
+		}
+		if (slots[i] == QP_BTN_SCREEN_OFF || (at < 0 && slots[i] == QP_BTN_NONE)) {
+			at = i;
+			if (slots[i] == QP_BTN_SCREEN_OFF) {
+				break;
+			}
+		}
+	}
+	if (at < 0) {
+		return;
+	}
+	for (int i = 0; i < hidden_n; i++) {
+		if (hidden[i] != QP_BTN_SLEEP) {
+			continue;
+		}
+		if (slots[at] == QP_BTN_SCREEN_OFF) {
+			hidden[i] = QP_BTN_SCREEN_OFF;
+		} else {
+			memmove(&hidden[i], &hidden[i + 1], (size_t)(hidden_n - i - 1));
+			hidden_n--;
+		}
+		slots[at] = QP_BTN_SLEEP;
+		return;
+	}
+}
 
 static void order_load(void) {
 	if (order_loaded) {
@@ -1934,7 +1975,7 @@ static void order_load(void) {
 		static const uint8_t shipped[QP_SLOT_COUNT] = {
 			QP_BTN_WIFI,		QP_BTN_BLUETOOTH,	QP_BTN_AIRPLAY,   QP_BTN_MSEB,	QP_BTN_EQ,	   QP_BTN_GAIN,
 			QP_BTN_LINEOUT,	QP_BTN_SONIXLINK,	QP_BTN_PEQ,		  QP_BTN_AIRPLANE, QP_BTN_CROSSFEED, QP_BTN_REPLAYGAIN,
-			QP_BTN_MONO,		QP_BTN_KEYLOCK,	QP_BTN_SCREEN_OFF, QP_BTN_POWER,
+			QP_BTN_MONO,		QP_BTN_KEYLOCK,	QP_BTN_SLEEP,	  QP_BTN_POWER,
 		};
 		bool taken[QP_BTN_COUNT] = {false};
 		line_n = 0;
@@ -1967,6 +2008,10 @@ static void order_load(void) {
 		if (line[i] < QP_BTN_COUNT) {
 			hidden[hidden_n++] = line[i];
 		}
+	}
+
+	if (saved_version < 5) {
+		sleep_timer_into_grid();
 	}
 }
 
@@ -2058,6 +2103,8 @@ static lv_obj_t *button_widget(quickpanel_button_t which) {
 		return screen_off_btn;
 	case QP_BTN_POWER:
 		return power_btn;
+	case QP_BTN_SLEEP:
+		return sleep_btn;
 	default:
 		return NULL;
 	}
@@ -2497,6 +2544,8 @@ const lv_image_dsc_t *quickpanel_button_icon(quickpanel_button_t button) {
 		return &icon_rotate_quick;
 	case QP_BTN_SCREEN_OFF:
 		return &icon_screen_off_quick;
+	case QP_BTN_SLEEP:
+		return &icon_sleep_music_quick;
 	case QP_BTN_POWER:
 		return &icon_power_menu_quick;
 	default:
@@ -2605,6 +2654,7 @@ static void circle_button_set_on(lv_obj_t *btn, bool on) {
 
 // Whether airplane mode is in force. See the note over its handler.
 static bool airplane_active(void);
+static bool sleep_timer_armed(void);
 
 // Repaints every round control from the state it switches, so the panel shows
 // the truth even when the setting was changed somewhere else.
@@ -2657,6 +2707,7 @@ static void refresh_audio_buttons(void) {
 	circle_button_set_on(led_btn, config_get_bool("power", "led_on", true) &&
 									 !config_get_bool("power", "led_stealth", false));
 	circle_button_set_on(rotate_btn, display_get_rotated());
+	circle_button_set_on(sleep_btn, sleep_timer_armed());
 	// Screen off and the power menu are not switches: they are never lit.
 }
 
@@ -3340,6 +3391,35 @@ static void open_page(lv_obj_t *screen) {
 
 static void open_page_cb(lv_event_t *e) { open_page(lv_event_get_user_data(e)); }
 
+// The music sleep timer, which the stations share. Lit while it will really stop
+// the sound: the switch on and a length chosen. With no length yet a tap opens
+// the playback options, where the wheels are, instead of arming nothing.
+static bool sleep_timer_armed(void) {
+	return sleeptimer_enabled(SLEEPTIMER_MUSIC) && sleeptimer_minutes(SLEEPTIMER_MUSIC) > 0;
+}
+
+static void sleep_clicked_cb(lv_event_t *e) {
+	(void)e;
+	if (long_press_consumed) {
+		long_press_consumed = false;
+		return;
+	}
+	if (sleeptimer_minutes(SLEEPTIMER_MUSIC) > 0) {
+		sleeptimer_set_enabled(SLEEPTIMER_MUSIC, !sleeptimer_enabled(SLEEPTIMER_MUSIC));
+		toggled();
+		return;
+	}
+	sleeptimer_set_enabled(SLEEPTIMER_MUSIC, true); // the wheels show with the switch on
+	open_page(musicsettings_playback_screen());
+	long_press_consumed = false; // this was the tap itself: there is none to come
+	gui_notify_popup("quickpanel_sleep_no_length");
+}
+
+static void sleep_page_cb(lv_event_t *e) {
+	(void)e;
+	open_page(musicsettings_playback_screen());
+}
+
 // A bare glyph button for the transport row.
 static lv_obj_t *make_flat_button(lv_obj_t *parent, int size, lv_event_cb_t cb) {
 	lv_obj_t *btn = lv_btn_create(parent);
@@ -3756,6 +3836,10 @@ void quickpanel_init(gui_config_t *cfg) {
 
 	power_btn = make_circle_button(row, &icon_power_menu_quick);
 	lv_obj_add_event_cb(power_btn, power_menu_clicked_cb, LV_EVENT_CLICKED, NULL);
+
+	sleep_btn = make_circle_button(row, &icon_sleep_music_quick);
+	lv_obj_add_event_cb(sleep_btn, sleep_clicked_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(sleep_btn, sleep_page_cb, LV_EVENT_LONG_PRESSED, NULL);
 
 	level_row = make_level_row(&level_icon, &level_slider);
 	volume_row = make_level_row(&volume_icon, &volume_slider);

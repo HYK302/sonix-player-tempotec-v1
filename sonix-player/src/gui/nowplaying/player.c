@@ -955,19 +955,22 @@ static void audiobook_seek_by(double delta, const device_state_t *state) {
 // stretch that is right for falling asleep to music is not the one somebody
 // chose for a chapter, and a podcast timer set at bedtime should not be counting
 // down over an album the next morning. Everything else the transport plays --
-// the card, Tidal, Qobuz -- is one thing and gets one timer.
+// the card, Tidal, Qobuz, a station -- is one thing and gets one timer. A
+// station has no pause to come back to, so its time being up disconnects it; a
+// reconnection still counts as playing, so a dropped signal does not give the
+// stretch back.
 //
-// Three sources are none of them, and for the same reason: they do not go
-// through the player's transport at all. The radio, the Game Boy and the
-// Bluetooth receiver push their sound out through the external path, and there
-// is no pause to give them -- stopping a station is a disconnection, stopping
-// the emulator is stopping the game, and stopping the receiver is silence in a
-// room where somebody else's phone is still playing. Only the radio ever
-// reports playing here; the other two are written down so that it stays true if
-// they ever start to. A muted Game Boy leaves the music transport in charge.
+// Two sources are none of them: the Game Boy and the Bluetooth receiver.
+// Stopping the emulator is stopping the game, and stopping the receiver is
+// silence in a room where somebody else's phone is still playing. Neither
+// reports playing here; they are written down so that it stays true if they
+// ever start to. A muted Game Boy leaves the music transport in charge.
 static sleeptimer_kind_t sleeptimer_kind_playing(void) {
-	if (radio_is_active() || (gearboy_running() && !gearboy_muted()) || btreceiver_is_active()) {
+	if ((gearboy_running() && !gearboy_muted()) || btreceiver_is_active()) {
 		return SLEEPTIMER_COUNT;
+	}
+	if (radio_is_active()) {
+		return SLEEPTIMER_MUSIC;
 	}
 	if (audiobook_is_playing()) {
 		return SLEEPTIMER_AUDIOBOOK;
@@ -7491,7 +7494,18 @@ static void sleep_timer_cb(lv_timer_t *timer) {
 	for (int i = 0; i < SLEEPTIMER_COUNT; i++) {
 		expired = sleeptimer_expired((sleeptimer_kind_t)i) || expired;
 	}
-	if (!expired || audio_get_status() != AUDIO_STATUS_PLAYING) {
+	if (!expired) {
+		return;
+	}
+
+	// A station is outside audio.c's status, and is stopped rather than paused.
+	// It stays loaded: play connects to it again.
+	if (radio_is_playing()) {
+		radio_stop();
+		player_refresh_now_playing();
+		return;
+	}
+	if (audio_get_status() != AUDIO_STATUS_PLAYING) {
 		return;
 	}
 

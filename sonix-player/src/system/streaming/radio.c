@@ -2,6 +2,7 @@
 #include "radio.h"
 
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -14,6 +15,7 @@
 
 #include "src/system/audio/audio.h"
 #include "src/system/audio/eq.h"
+#include "src/system/audio/replaygain.h"
 #include "src/system/core/config.h"
 #include "src/system/decode/aacdec.h"
 #include "src/system/net/hls.h"
@@ -1707,6 +1709,11 @@ static radio_now_t now_state;
 static unsigned now_serial;
 static radio_station_t now_station;
 
+// The station's own gain_db in Q15, 32768 for none. Set before the playing
+// thread starts and only read by it.
+#define RADIO_GAIN_LIMIT_DB 12.0f
+static volatile int station_gain_q15 = 32768;
+
 // The transport, and the rule that keeps it single-writer.
 //
 // Every start gets a generation number. The playing thread carries its own and
@@ -2154,15 +2161,18 @@ static bool radio_push_pcm(radio_out_t *out, short *pcm, short *stereo, int fram
 	// The equaliser, the parametric one and MSEB, on the stereo pair about to
 	// be written -- the same chain a track from the card goes through, and a
 	// no-op when all three are off. A station is not a file, but what the
-	// listener has tuned is for the headphones, not for the source.
+	// listener has tuned is for the headphones, not for the source. The
+	// station's own gain goes first, where ReplayGain does for a track.
 	if (channels == 1) {
 		for (int i = frames - 1; i >= 0; i--) {
 			stereo[2 * i] = pcm[i];
 			stereo[2 * i + 1] = pcm[i];
 		}
+		replaygain_apply_q15_s16(stereo, frames, 2, station_gain_q15);
 		eq_process(stereo, frames, 2, rate);
 		audio_external_write(stereo, frames);
 	} else if (channels == 2) {
+		replaygain_apply_q15_s16(pcm, frames, 2, station_gain_q15);
 		eq_process(pcm, frames, 2, rate);
 		audio_external_write(pcm, frames);
 	} else {
@@ -2181,6 +2191,7 @@ static bool radio_push_pcm(radio_out_t *out, short *pcm, short *stereo, int fram
 			stereo[2 * i] = (short)(left / pairs);
 			stereo[2 * i + 1] = (short)(right / pairs);
 		}
+		replaygain_apply_q15_s16(stereo, frames, 2, station_gain_q15);
 		eq_process(stereo, frames, 2, rate);
 		audio_external_write(stereo, frames);
 	}
@@ -2240,6 +2251,7 @@ static bool radio_push_pcm32(radio_out_t *out, int32_t *pcm, int32_t *stereo, in
 		}
 		frames_out = stereo;
 	}
+	replaygain_apply_q15_s32(frames_out, frames, 2, station_gain_q15);
 	eq_process_s32(frames_out, frames, 2, rate);
 	audio_external_write(frames_out, frames);
 	return true;
@@ -3229,6 +3241,10 @@ bool radio_play(const radio_station_t *station) {
 
 	// One PCM takes one writer: whatever was playing locally has to go first.
 	audio_stop();
+
+	float gain = station->gain_db;
+	gain = gain > RADIO_GAIN_LIMIT_DB ? RADIO_GAIN_LIMIT_DB : gain < -RADIO_GAIN_LIMIT_DB ? -RADIO_GAIN_LIMIT_DB : gain;
+	station_gain_q15 = (int)lroundf(powf(10.0f, gain / 20.0f) * 32768.0f);
 
 	pthread_mutex_lock(&now_lock);
 	now_station = *station;

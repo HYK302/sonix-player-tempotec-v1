@@ -20,21 +20,27 @@ lv_obj_t *stream_screen;
 // is what the player shows while it is on. The address is the stream itself,
 // not the station's web page: MP3, AAC or FLAC. SomaFM's are its .pls files,
 // the addresses it promises not to change; the servers inside them do.
+//
+// `gain_db` brings them all to -17 LUFS, the level of the quietest, so that
+// going from one to another does not call for the volume keys. Only ever down:
+// nothing can clip. Each was measured over 20 minutes (ITU-R BS.1770, gated)
+// in December 2026; a station that changes its processing needs a new figure.
 static const struct {
 	const char *label;
 	const char *name;
 	const char *url;
 	const char *codec;
 	int bitrate;
+	float gain_db;
 } STATIONS[] = {
 	{"eq_classical", "The Classical Station",
-	 "http://playerservices.streamtheworld.com/api/livestream-redirect/WCPE_FM.mp3", "MP3", 128},
-	{"eq_jazz", "Jazz24", "http://knkx-live-a.edge.audiocdn.com/6285_128k", "MP3", 128},
-	{"stream_rock_pop", "Radio Paradise", "http://stream.radioparadise.com/mp3-192", "MP3", 192},
-	{"stream_soul_funk", "SomaFM Seven Inch Soul", "http://somafm.com/7soul.pls", "MP3", 128},
-	{"stream_chillout", "SomaFM Groove Salad", "http://somafm.com/groovesalad.pls", "MP3", 128},
-	{"stream_lo_fi", "FluxFM ChillHop", "http://channels.fluxfm.de/chillhop/externalembedflxhp/stream.mp3", "MP3", 320},
-	{"stream_ambient", "SomaFM Drone Zone", "http://somafm.com/dronezone.pls", "MP3", 128},
+	 "http://playerservices.streamtheworld.com/api/livestream-redirect/WCPE_FM.mp3", "MP3", 128, -1.1f},
+	{"eq_jazz", "Jazz24", "http://knkx-live-a.edge.audiocdn.com/6285_128k", "MP3", 128, 0.0f},
+	{"stream_rock_pop", "Radio Paradise", "http://stream.radioparadise.com/mp3-192", "MP3", 192, -8.2f},
+	{"stream_soul_funk", "SomaFM Seven Inch Soul", "http://somafm.com/7soul.pls", "MP3", 128, -5.3f},
+	{"stream_chillout", "SomaFM Groove Salad", "http://somafm.com/groovesalad.pls", "MP3", 128, -1.2f},
+	{"stream_lo_fi", "FluxFM ChillHop", "http://channels.fluxfm.de/chillhop/externalembedflxhp/stream.mp3", "MP3", 320, -7.2f},
+	{"stream_ambient", "SomaFM Drone Zone", "http://somafm.com/dronezone.pls", "MP3", 128, -3.0f},
 };
 #define STATION_COUNT ((int)(sizeof(STATIONS) / sizeof(STATIONS[0])))
 
@@ -92,6 +98,7 @@ static void station_cb(lv_event_t *e) {
 		snprintf(station.url, sizeof(station.url), "%s", STATIONS[index].url);
 		snprintf(station.codec, sizeof(station.codec), "%s", STATIONS[index].codec);
 		station.bitrate = STATIONS[index].bitrate;
+		station.gain_db = STATIONS[index].gain_db;
 		ok = radio_play(&station);
 	} else if (!radio_is_playing()) {
 		ok = radio_resume();

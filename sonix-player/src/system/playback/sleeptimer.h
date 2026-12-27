@@ -20,15 +20,15 @@
 // timer that had stopped doing its job.
 //
 // Which kind is playing is not this file's business to work out: the player
-// knows, and tells it. Radio, the Game Boy and the Bluetooth receiver are none
-// of the three -- there is no pause to give them -- so the player simply never
-// names them.
+// knows, and tells it. A station counts as music. The Game Boy and the Bluetooth
+// receiver are none of the three -- there is no pause to give them -- so the
+// player simply never names them.
 //
 // Each counts down against the monotonic clock rather than by adding up ticks,
 // so a slow tick with the screen dark loses nothing: the tick only asks what
 // time it is now.
 typedef enum {
-	SLEEPTIMER_MUSIC = 0, // the card, Tidal and Qobuz: one transport, one timer
+	SLEEPTIMER_MUSIC = 0, // the card, Tidal, Qobuz and the stations: one timer
 	SLEEPTIMER_AUDIOBOOK,
 	SLEEPTIMER_PODCAST,
 	SLEEPTIMER_COUNT,

@@ -994,7 +994,7 @@ int main(void) {
 	static const uint8_t page_one[QP_SLOT_VISIBLE] = {QP_BTN_WIFI, QP_BTN_BLUETOOTH, QP_BTN_AIRPLAY, QP_BTN_MSEB,
 													  QP_BTN_EQ,   QP_BTN_GAIN,	  QP_BTN_LINEOUT, QP_BTN_SONIXLINK};
 	static const uint8_t page_two[QP_SLOT_VISIBLE] = {QP_BTN_PEQ,		QP_BTN_AIRPLANE, QP_BTN_CROSSFEED, QP_BTN_REPLAYGAIN,
-													  QP_BTN_MONO, QP_BTN_KEYLOCK,  QP_BTN_SCREEN_OFF, QP_BTN_POWER};
+													  QP_BTN_MONO, QP_BTN_KEYLOCK,  QP_BTN_SLEEP, QP_BTN_POWER};
 	assert(QP_PAGE_COUNT == 2 && QP_SLOT_COUNT == 2 * QP_SLOT_VISIBLE);
 	assert(quickpanel_in_use_count() == QP_SLOT_COUNT);
 	for (int i = 0; i < QP_SLOT_VISIBLE; i++) {
@@ -1006,6 +1006,7 @@ int main(void) {
 	assert(contains(hidden, hidden_n, QP_BTN_SOUNDFIELD));
 	assert(contains(hidden, hidden_n, QP_BTN_LED));
 	assert(contains(hidden, hidden_n, QP_BTN_ROTATE));
+	assert(contains(hidden, hidden_n, QP_BTN_SCREEN_OFF));
 	assert(strcmp(button_key[QP_BTN_PEQ_PROFILE], "peq_profile") == 0);
 	assert(strcmp(quickpanel_button_tag(QP_BTN_PEQ_PROFILE), "peq_profile") == 0);
 	check_partition();
@@ -1039,18 +1040,18 @@ int main(void) {
 	check_partition();
 
 	// An existing v4 layout keeps every chosen position. The new button takes
-	// an empty place; existing empty places remain empty.
+	// an empty place, and the sleep timer the first; other empty places remain.
 	config_set("quickpanel", "order", "peq,eq,wifi,bluetooth,-,-,-,-");
 	config_set("quickpanel", "order_more", "");
 	config_set("quickpanel", "hidden", "mseb,airplay,gain,lineout,sonixlink,dlna");
 	config_set("quickpanel", "hidden_more", "wifi_transfer,gapless,fade");
 	config_set_int("quickpanel", "layout", 4);
 	reset_layout();
-	assert(quickpanel_in_use_count() == 5);
+	assert(quickpanel_in_use_count() == 6);
 	assert(quickpanel_in_use_at(0) == QP_BTN_PEQ);
 	assert(quickpanel_in_use_at(3) == QP_BTN_BLUETOOTH);
-	assert(quickpanel_in_use_at(4) == QP_BTN_PEQ_PROFILE);
-	assert(slots[5] == QP_BTN_NONE);
+	assert(quickpanel_in_use_at(4) == QP_BTN_SLEEP && quickpanel_in_use_at(5) == QP_BTN_PEQ_PROFILE);
+	assert(slots[4] == QP_BTN_SLEEP && slots[5] == QP_BTN_NONE);
 	check_partition();
 
 	// A full saved grid is not rearranged: the new control waits in the
@@ -1120,7 +1121,7 @@ int main(void) {
 	config_set("quickpanel", "hidden_more", "");
 	config_set("quickpanel", "hidden_more2", "");
 	config_set("quickpanel", "hidden_more3", "");
-	config_set_int("quickpanel", "layout", 4);
+	config_set_int("quickpanel", "layout", 5);
 	reset_layout();
 	assert(quickpanel_in_use_count() == 1);
 	assert(quickpanel_hidden_count() == QP_BTN_COUNT - 1);
@@ -1134,8 +1135,8 @@ int main(void) {
 	assert(quickpanel_hidden_count() == QP_BTN_COUNT - 1);
 	check_partition();
 
-	// The sleep timer buttons are gone. A layout saved while they were there
-	// keeps every other button in its order and closes up over them.
+	// The three old sleep timer buttons are gone. A layout saved while they were
+	// there keeps every other button in its order and closes up over them.
 	config_set("quickpanel", "order", "wifi,sleep_music,bluetooth,eq,sleep_audiobook,gain,sleep_podcast,peq");
 	config_set("quickpanel", "order_more", "power");
 	config_set("quickpanel", "hidden", "sleep_podcast,mseb");
@@ -1149,9 +1150,27 @@ int main(void) {
 		assert(quickpanel_in_use_at(i) == kept[i]);
 	}
 	check_partition();
-	for (int i = 0; i < QP_BTN_COUNT; i++) {
-		assert(strstr(button_key[i], "sleep") == NULL);
-	}
+
+	// The one there is now takes the place Screen off had, wherever that was, and
+	// Screen off waits in Settings.
+	config_set("quickpanel", "order", "wifi,screen_off,bluetooth,eq,mseb,gain,lineout,peq");
+	config_set("quickpanel", "order_more", "sonixlink,dlna,crossfeed,soundfield,mono,wifi_transfer,gapless,power");
+	config_set("quickpanel", "hidden", "fade,sleep_music,airplay");
+	reset_layout();
+	assert(quickpanel_in_use_count() == QP_SLOT_COUNT && quickpanel_in_use_at(0) == QP_BTN_WIFI);
+	assert(quickpanel_in_use_at(1) == QP_BTN_SLEEP && quickpanel_in_use_at(2) == QP_BTN_BLUETOOTH);
+	assert(quickpanel_in_use_at(15) == QP_BTN_POWER && contains(hidden, hidden_n, QP_BTN_SCREEN_OFF));
+	check_partition();
+
+	// Once saved it is an arrangement like any other: put back, Screen off stays,
+	// and the timer left out stays out.
+	quickpanel_move_hidden(QP_BTN_SLEEP, 0);
+	quickpanel_move_in_use(QP_BTN_SCREEN_OFF, 1);
+	assert(config_save());
+	config_init(path);
+	reset_layout();
+	assert(quickpanel_in_use_at(1) == QP_BTN_SCREEN_OFF && contains(hidden, hidden_n, QP_BTN_SLEEP));
+	check_partition();
 
 	// Every key written stays inside what a setting can hold.
 	for (int k = 0; k < QP_HIDDEN_KEYS; k++) {

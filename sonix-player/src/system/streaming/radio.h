@@ -48,6 +48,9 @@ typedef struct {
 	char tags[128];
 	char codec[16];
 	int bitrate; // kbps, 0 when unknown
+	// Added to what the station sends, to bring stations of different loudness
+	// together. 0 leaves it as broadcast, which is what the directory's are.
+	float gain_db;
 } radio_station_t;
 
 // One entry of a "browse by..." list: a language, a country or a genre.

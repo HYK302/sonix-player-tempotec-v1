@@ -126,6 +126,7 @@ typedef enum {
 	QP_BTN_ROTATE,	   // the picture turned through 180 degrees
 	QP_BTN_SCREEN_OFF, // not a switch: puts the screen to sleep
 	QP_BTN_POWER,	   // not a switch either: the power menu
+	QP_BTN_SLEEP,	   // the music sleep timer
 	QP_BTN_COUNT,
 	QP_BTN_NONE = QP_BTN_COUNT, // an empty place in the grid
 } quickpanel_button_t;

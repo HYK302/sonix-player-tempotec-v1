@@ -199,6 +199,7 @@ int main(int argc, char **argv) {
 		press(ROWS[i][0]);
 		assert(plays == i + 1 && !strcmp(station.name, ROWS[i][1]));
 		assert(!strncmp(station.url, "http://", 7) && !station.uuid[0] && !strcmp(station.codec, "MP3"));
+		assert(station.gain_db <= 0.0f && station.gain_db >= -12.0f); // down only: nothing clips
 		press(ROWS[i][0]);
 		assert(plays == i + 1);
 	}
