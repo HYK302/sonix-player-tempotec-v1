@@ -18,7 +18,8 @@ lv_obj_t *stream_screen;
 
 // The stations. `label` is the row's name, a tag of the language files; `name`
 // is what the player shows while it is on. The address is the stream itself,
-// not the station's web page: MP3, AAC or FLAC.
+// not the station's web page: MP3, AAC or FLAC. SomaFM's are its .pls files,
+// the addresses it promises not to change; the servers inside them do.
 static const struct {
 	const char *label;
 	const char *name;
@@ -28,6 +29,12 @@ static const struct {
 } STATIONS[] = {
 	{"eq_classical", "The Classical Station",
 	 "http://playerservices.streamtheworld.com/api/livestream-redirect/WCPE_FM.mp3", "MP3", 128},
+	{"eq_jazz", "Jazz24", "http://knkx-live-a.edge.audiocdn.com/6285_128k", "MP3", 128},
+	{"stream_rock_pop", "Radio Paradise", "http://stream.radioparadise.com/mp3-192", "MP3", 192},
+	{"stream_soul_funk", "SomaFM Seven Inch Soul", "http://somafm.com/7soul.pls", "MP3", 128},
+	{"stream_chillout", "SomaFM Groove Salad", "http://somafm.com/groovesalad.pls", "MP3", 128},
+	{"stream_lo_fi", "FluxFM ChillHop", "http://channels.fluxfm.de/chillhop/externalembedflxhp/stream.mp3", "MP3", 320},
+	{"stream_ambient", "SomaFM Drone Zone", "http://somafm.com/dronezone.pls", "MP3", 128},
 };
 #define STATION_COUNT ((int)(sizeof(STATIONS) / sizeof(STATIONS[0])))
 

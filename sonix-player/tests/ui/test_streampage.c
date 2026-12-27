@@ -103,7 +103,8 @@ static void shot(const char *name) {
 	fclose(f);
 }
 
-// The label with this text whose parents all show, inside the panel.
+// The label with this text whose parents all show, inside the panel once the
+// list is scrolled to it.
 static lv_obj_t *seen(lv_obj_t *root, const char *text) {
 	if (lv_obj_is_hidden(root)) {
 		return NULL;
@@ -111,6 +112,7 @@ static lv_obj_t *seen(lv_obj_t *root, const char *text) {
 	if (lv_obj_check_type(root, &lv_label_class) && !strcmp(lv_label_get_text(root), text)) {
 		lv_area_t a;
 		lv_obj_update_layout(root);
+		lv_obj_scroll_to_view_recursive(root, LV_ANIM_OFF);
 		lv_obj_get_coords(root, &a);
 		assert(a.x1 >= 0 && a.x2 < 240 && a.y1 >= 0 && a.y2 < 320);
 		return root;
@@ -128,6 +130,17 @@ static void press(const char *tag) {
 	assert(label);
 	lv_obj_send_event(lv_obj_get_parent(label), LV_EVENT_CLICKED, NULL);
 }
+
+static const char *const ROWS[][2] = {
+	{"eq_classical", "The Classical Station"},
+	{"eq_jazz", "Jazz24"},
+	{"stream_rock_pop", "Radio Paradise"},
+	{"stream_soul_funk", "SomaFM Seven Inch Soul"},
+	{"stream_chillout", "SomaFM Groove Salad"},
+	{"stream_lo_fi", "FluxFM ChillHop"},
+	{"stream_ambient", "SomaFM Drone Zone"},
+};
+#define ROW_COUNT ((int)(sizeof(ROWS) / sizeof(ROWS[0])))
 
 int main(int argc, char **argv) {
 	assert(argc > 1);
@@ -180,6 +193,17 @@ int main(int argc, char **argv) {
 	assert(popups == 1 && sheets == 3);
 	refuse = false;
 
+	// Each row starts its own station, in place of the one before.
+	plays = 0;
+	for (int i = 0; i < ROW_COUNT; i++) {
+		press(ROWS[i][0]);
+		assert(plays == i + 1 && !strcmp(station.name, ROWS[i][1]));
+		assert(!strncmp(station.url, "http://", 7) && !station.uuid[0] && !strcmp(station.codec, "MP3"));
+		press(ROWS[i][0]);
+		assert(plays == i + 1);
+	}
+	loaded = playing = false;
+
 	online = false;
 	pass(1100);
 	assert(!seen(stream_screen, tr("eq_classical")) && seen(stream_screen, tr("enable_wi_fi_first")));
@@ -195,6 +219,9 @@ int main(int argc, char **argv) {
 		snprintf(name, sizeof(name), "stream-%d", kind);
 		press("eq_classical");
 		pass(1100);
+		shot(name);
+		assert(seen(stream_screen, tr("stream_ambient")));
+		snprintf(name, sizeof(name), "streamend-%d", kind);
 		shot(name);
 		loaded = playing = online = false;
 		pass(1100);
@@ -214,7 +241,10 @@ int main(int argc, char **argv) {
 		assert(strcmp(tr("stream"), "stream") != 0);
 		online = true;
 		pass(1100);
-		assert(seen(stream_screen, tr("stream")) && seen(stream_screen, tr("eq_classical")));
+		assert(seen(stream_screen, tr("stream")));
+		for (int row = 0; row < ROW_COUNT; row++) {
+			assert(strcmp(tr(ROWS[row][0]), ROWS[row][0]) != 0 && seen(stream_screen, tr(ROWS[row][0])));
+		}
 		online = false;
 		pass(1100);
 		assert(seen(stream_screen, tr("enable_wi_fi_first")) && seen(stream_screen, tr("wi_fi_settings")));

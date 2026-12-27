@@ -354,6 +354,13 @@ a self-signed certificate), and HLS.
 the player, one press to listen. Without Wi-Fi the page leads to its settings instead.
 
 - **Classical** - The Classical Station (WCPE), MP3 at 128 kbps.
+- **Jazz** - Jazz24 (KNKX), MP3 at 128 kbps.
+- **Rock & Pop** - Radio Paradise, Main Mix, MP3 at 192 kbps. Rock at the centre, with electronica and world music between.
+- **Soul & Funk** - SomaFM Seven Inch Soul, MP3 at 128 kbps.
+- **Chillout** - SomaFM Groove Salad (ambient, downtempo), MP3 at 128 kbps.
+- **Lo-fi** - FluxFM ChillHop (instrumental lo-fi beats), MP3 at 320 kbps. FluxFM may open a stream with a short advertisement.
+- **Ambient** - SomaFM Drone Zone, MP3 at 128 kbps.
+- SomaFM offers its links for individual, personal use only.
 - Play/pause stops the station and connects again. A live broadcast has no position to go back to.
 - More stations are one line each in `STATIONS`, in `src/gui/streaming/streampage.c`.
 - The audiobook pages have no way in from the menus in this build. Their code is still in the source.
