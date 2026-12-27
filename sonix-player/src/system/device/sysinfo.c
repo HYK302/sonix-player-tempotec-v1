@@ -36,6 +36,7 @@ static const sysinfo_model_t MODELS[] = {
 		.sgm31324_led = true,
 		.cs43131 = false, // two CS43131s: the balanced socket needs the regular route logic
 		.tap_wake = false,
+		.tap_wake_held = true, // the touch controller stays awake for as long as the panel does
 		.one_flank = true,
 		// The V1 kernel labels the physical next and previous keys in the
 		// opposite order. Without this correction the physical next key is

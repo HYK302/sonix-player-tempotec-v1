@@ -265,6 +265,72 @@ static void test_track_artists(const char *path) {
 	CHECK(library_track_artists(NULL, names, 7) == 0);
 }
 
+// What the strip of a list by year jumps to, and the numbers an album's rows
+// carry: checked against the rows themselves, both ways round.
+static void check_year_starts(library_list_t kind, library_order_t order, int rows, const int *want_years,
+							  const int *want_rows, int want) {
+	library_index_t *ix = library_index_open(kind, LIBRARY_FILTER_NONE, NULL, order, false);
+	CHECK(ix != NULL && library_index_count(ix) == rows);
+	int years[8];
+	int starts[8];
+	int found = library_index_year_starts(ix, years, starts, 8);
+	CHECK(found == want);
+	for (int i = 0; i < found && i < want; i++) {
+		CHECK(years[i] == want_years[i] && starts[i] == want_rows[i]);
+	}
+	CHECK(library_index_year_starts(ix, years, starts, 2) == 2); // never past the room given
+	library_index_close(ix);
+}
+
+static void test_years_and_numbers(const char *path) {
+	library_close();
+	sqlite3 *db = NULL;
+	CHECK(sqlite3_open(path, &db) == SQLITE_OK);
+	// Seven one-track records of 1999, one of 2004, three of 2010 and two
+	// without a year; then a record of 2010 whose third track has no number.
+	const char *sql =
+		"DELETE FROM MEDIA_TABLE; DELETE FROM ALBUM_GROUP_TABLE;"
+		"WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 13)"
+		" INSERT INTO MEDIA_TABLE(id,path,name,album,album_key,sortkey,year,dis_id)"
+		" SELECT 200 + i, '/y' || i, 'T' || i, 'Y' || i, 'k', printf('y%02d', i),"
+		" CASE WHEN i <= 7 THEN 1999 WHEN i = 8 THEN 2004 WHEN i <= 11 THEN 2010 WHEN i = 12 THEN 0 END, 1 FROM n;"
+		"INSERT INTO MEDIA_TABLE(id,path,name,album,album_key,sortkey,year,dis_id) VALUES"
+		"(301,'/z1','A','Z','k','z1',2010,1),(302,'/z2','B','Z','k','z2',2010,2),(303,'/z3','C','Z','k','z3',2010,NULL);"
+		"INSERT INTO ALBUM_GROUP_TABLE(album,album_key,sortkey)"
+		" SELECT album, album_key, MIN(sortkey) FROM MEDIA_TABLE GROUP BY album, album_key;";
+	CHECK(sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK);
+	sqlite3_close(db);
+	CHECK(library_open(path));
+
+	const int up[] = {1999, 2004, 2010, 0};
+	const int down[] = {2010, 2004, 1999, 0};
+	check_year_starts(LIBRARY_LIST_ALBUMS, LIBRARY_ORDER_YEAR, 14, up, (const int[]){0, 7, 8, 12}, 4);
+	check_year_starts(LIBRARY_LIST_ALBUMS, LIBRARY_ORDER_YEAR_DESC, 14, down, (const int[]){0, 4, 5, 12}, 4);
+	check_year_starts(LIBRARY_LIST_TRACKS, LIBRARY_ORDER_YEAR, 16, up, (const int[]){0, 7, 8, 14}, 4);
+	check_year_starts(LIBRARY_LIST_TRACKS, LIBRARY_ORDER_YEAR_DESC, 16, down, (const int[]){0, 6, 7, 14}, 4);
+
+	// By name there are no years to jump to.
+	library_index_t *ix =
+		library_index_open(LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL, LIBRARY_ORDER_DEFAULT, false);
+	int years[8];
+	int starts[8];
+	CHECK(library_index_year_starts(ix, years, starts, 8) == 0);
+	library_index_close(ix);
+
+	ix = library_index_open(LIBRARY_LIST_TRACKS, LIBRARY_FILTER_ALBUM, "Z\x1f" "k", LIBRARY_ORDER_DEFAULT, false);
+	CHECK(ix != NULL && library_index_count(ix) == 3);
+	int sum = 0;
+	int unnumbered = 0;
+	for (int i = 0; i < library_index_count(ix); i++) {
+		int number = library_index_track_number(ix, i);
+		sum += number;
+		unnumbered += number == 0;
+	}
+	CHECK(sum == 3 && unnumbered == 1);
+	CHECK(library_index_track_number(ix, 3) == 0 && library_index_track_number(ix, -1) == 0);
+	library_index_close(ix);
+}
+
 int main(void) {
 	char dir[] = "/tmp/sonix-mostplayed-test-XXXXXX";
 	if (!mkdtemp(dir)) {
@@ -301,6 +367,7 @@ int main(void) {
 	test_counts_survive_reopen();
 	test_replay_from_start_counts_again();
 	test_track_artists(db);
+	test_years_and_numbers(db);
 
 	library_close();
 

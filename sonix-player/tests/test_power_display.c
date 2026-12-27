@@ -177,7 +177,7 @@ void videoplayer_ui_resume(void) {}
 bool videoplayer_ui_is_suspended(void) { return false; }
 void topbar_refresh_audio_outputs(void) {}
 const sysinfo_model_t *sysinfo_model(void) {
-	static const sysinfo_model_t model = {.tap_wake = false};
+	static const sysinfo_model_t model = {.tap_wake = false, .tap_wake_held = true};
 	return &model;
 }
 void display_wake_begin(lv_display_t *disp) {
@@ -354,6 +354,27 @@ static void test_wake_cycles(void) {
 	assert(power_get_brightness() == 100 && write_count == 0);
 }
 
+// Double-tap wake without a gesture mode: the panel (and the touch controller
+// with it) stays powered behind a dark backlight, only while the option is on.
+static void test_double_tap_holds_panel(void) {
+	start_power(60, 60, 100, 0, true);
+	power_set_double_tap_wake(true);
+	assert(power_double_tap_wake_enabled());
+	power_screen_off();
+	assert_dark(false);
+	assert(g_panel_held);
+	panel_hold_tick(test_ms + PANEL_HOLD_QUIET_MS * 2);
+	assert_dark(false);
+	power_screen_on();
+	assert(g_hw_brightness == 60 && wake_kicks == 0);
+
+	power_set_double_tap_wake(false);
+	power_screen_off();
+	assert_dark(true);
+	power_screen_on();
+	assert(g_hw_brightness == 60);
+}
+
 static void test_screen_off_during_capture(void) {
 	const struct { tape_rec_state_t state; bool record, stops; } cases[] = {
 		{TAPE_REC_IDLE, false, false},
@@ -442,6 +463,7 @@ int main(void) {
 	lv_display_set_flush_cb(disp, flush);
 	test_levels_and_init();
 	test_wake_cycles();
+	test_double_tap_holds_panel();
 	test_screen_off_during_capture();
 	test_screensaver_idle_timeout();
 	test_charging_screen();

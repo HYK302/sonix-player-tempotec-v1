@@ -1250,6 +1250,7 @@ void topbar_init(gui_config_t *cfg) {
 	lv_obj_set_size(top_bar, cfg->screen_width, cfg->top_bar_height);
 	lv_obj_align(top_bar, LV_ALIGN_TOP_MID, 0, 0);
 	lv_obj_add_style(top_bar, &theme_style_panel, 0);
+	lv_obj_add_style(top_bar, &theme_style_statusbar, 0); // added last, so it wins
 	lv_obj_set_style_border_width(top_bar, 0, 0);
 	lv_obj_set_style_radius(top_bar, 0, 0);
 	lv_obj_set_scrollable(top_bar, false);

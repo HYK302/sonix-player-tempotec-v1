@@ -457,6 +457,18 @@ static bool g_panel_held;                    // screen dark, panel deliberately 
 static bool g_panel_hold_enabled = true;     // [screen] panel_hold
 static bool g_bt_was_sounding;               // a stream has played since the panel went dark
 static uint32_t g_bt_quiet_at;               // tick when it last stopped sounding
+static bool g_double_tap_wake; // rearmed at every blank; see power_set_double_tap_wake
+
+// Double-tap wake on a board whose touch controller has no gesture mode and
+// loses power with the panel (the V1). The same hold the Bluetooth stream uses
+// is what makes it possible: backlight at zero, panel unblanked, and the
+// controller still reporting taps to the input threads. It costs the panel's
+// power for as long as the screen is dark, so it is only done when asked for.
+// Standby still puts the panel down, and from there only the power key wakes.
+static bool tap_wake_holds_panel(void) {
+	const sysinfo_model_t *model = sysinfo_model();
+	return g_double_tap_wake && model && model->tap_wake_held;
+}
 
 // Whether sound is going out over the air, in either direction: this player's
 // own track being encoded for a pair of headphones, or a phone's stream being
@@ -472,6 +484,9 @@ static bool bluetooth_stream_playing(void) {
 // Whether the panel has to stay powered at `now`: the stream is playing, or
 // stopped too recently for a power cycle to be worth making (see the note).
 static bool panel_hold_wanted(uint32_t now) {
+	if (g_cfg.blank_path && tap_wake_holds_panel()) {
+		return true;
+	}
 	if (!g_cfg.blank_path || !g_panel_hold_enabled) {
 		g_bt_was_sounding = false;
 		return false;
@@ -769,8 +784,6 @@ void power_set_auto_off(bool enabled, uint32_t minutes) {
 	g_auto_off_ms = minutes * 60u * 1000u;
 }
 
-
-static bool g_double_tap_wake; // rearmed at every blank; see power_set_double_tap_wake
 
 // ---------------------------------------------------------------------------
 // The headphone remote across a suspend
@@ -1825,7 +1838,8 @@ void power_screen_off(void) {
 	// either way, and that is all of the screen going dark the user sees.
 	if (panel_hold_wanted(g_screen_off_at)) {
 		g_panel_held = true;
-		printf("power: screen off with the panel kept powered for the Bluetooth stream\n");
+		printf("power: screen off with the panel kept powered (%s)\n",
+			   tap_wake_holds_panel() ? "double-tap wake" : "Bluetooth stream");
 	} else {
 		g_panel_held = false;
 		screen_power(false);
@@ -1929,7 +1943,7 @@ static void panel_up_in_the_dark(void) {
 	wake_repaint();
 	backlight_black(); // an unblank may leave the PWM where the driver had it
 	g_panel_held = true;
-	printf("power: the panel is kept powered while the Bluetooth stream plays\n");
+	printf("power: the panel is powered again behind the dark screen\n");
 }
 
 // Keeps the panel's power state following the stream while the screen is dark:
@@ -2455,7 +2469,7 @@ bool power_double_tap_wake_supported(void) {
 	static int answer = -1;
 	if (answer < 0) {
 		const sysinfo_model_t *model = sysinfo_model();
-		answer = model ? model->tap_wake : access(GESTURE_WAKE_NODE, F_OK) == 0;
+		answer = model ? (model->tap_wake || model->tap_wake_held) : access(GESTURE_WAKE_NODE, F_OK) == 0;
 	}
 	return answer != 0;
 }
@@ -2466,6 +2480,10 @@ void power_set_double_tap_wake(bool enabled) {
 		return;
 	}
 	g_double_tap_wake = enabled;
+	const sysinfo_model_t *model = sysinfo_model();
+	if (model && model->tap_wake_held) {
+		return; // no gesture switch to write: see tap_wake_holds_panel()
+	}
 	FILE *f = fopen(GESTURE_WAKE_NODE, "w");
 	if (!f) {
 		printf("power: gesture node %s not writable\n", GESTURE_WAKE_NODE);

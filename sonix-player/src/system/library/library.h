@@ -541,6 +541,15 @@ bool library_index_stale(const library_index_t *ix);
 // then the list simply has no strip.
 bool library_index_buckets(const library_index_t *ix, int counts[LIBRARY_INDEX_BUCKETS]);
 
+// Where each release year of a list run by year begins: `years` and `rows` get
+// one entry per distinct year, in the order the list reads, 0 standing for the
+// rows without one. Returns how many there are, at most `max`; 0 on a stale
+// handle and on any other list.
+int library_index_year_starts(const library_index_t *ix, int *years, int *rows, int max);
+
+// The track number of the row at `index` of a track list, 0 when it has none.
+int library_index_track_number(const library_index_t *ix, int index);
+
 // Reads `count` rows from `offset`, in the handle's order, one callback each.
 // Returns how many were delivered: fewer than asked means the end of the list,
 // and zero on a stale handle. Unlike library_for_each(), an album row comes

@@ -2902,6 +2902,79 @@ static int row_slot(const struct library_index *ix, int index) {
 	return ix->desc ? ix->count - 1 - index : index;
 }
 
+// One integer column of the row at `index`, through a statement that takes the
+// row id. NULL reads as 0. The caller holds the lock.
+static int row_int(const library_index_t *ix, sqlite3_stmt *stmt, int index) {
+	sqlite3_reset(stmt);
+	sqlite3_bind_int64(stmt, 1, ix->rows[row_slot(ix, index)]);
+	return sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int(stmt, 0) : 0;
+}
+
+int library_index_year_starts(const library_index_t *ix, int *years, int *rows, int max) {
+	if (!ix || !years || !rows || (ix->order != LIBRARY_ORDER_YEAR && ix->order != LIBRARY_ORDER_YEAR_DESC)) {
+		return 0;
+	}
+	const char *sql;
+	if (ix->kind == LIBRARY_LIST_ALBUMS) {
+		sql = "SELECT " ALBUM_GROUP_YEAR " FROM ALBUM_GROUP_TABLE g WHERE g.rowid = ?1";
+	} else if (ix->kind == LIBRARY_LIST_TRACKS) {
+		sql = "SELECT " TRACK_YEAR " FROM MEDIA_TABLE WHERE rowid = ?1";
+	} else {
+		return 0;
+	}
+
+	int found = 0;
+	pthread_mutex_lock(&db_lock);
+	sqlite3_stmt *stmt = NULL;
+	if (db && ix->generation == generation[ix->domain] && sqlite3_prepare_v2(db, sql, -1, &stmt, NULL) == SQLITE_OK) {
+		// The rows of one year are together, so the end of each is searched
+		// for rather than walked to: a handful of lookups a year instead of
+		// one for every row of the library.
+		int at = 0;
+		while (at < ix->count && found < max) {
+			int year = row_int(ix, stmt, at);
+			years[found] = year;
+			rows[found++] = at;
+
+			int in = at; // the furthest row known to be of this year
+			int step = 1;
+			while (in + step < ix->count && row_int(ix, stmt, in + step) == year) {
+				in += step;
+				step *= 2;
+			}
+			int out = in + step < ix->count ? in + step : ix->count; // the nearest known not to be
+			while (out - in > 1) {
+				int mid = in + (out - in) / 2;
+				if (row_int(ix, stmt, mid) == year) {
+					in = mid;
+				} else {
+					out = mid;
+				}
+			}
+			at = out;
+		}
+		sqlite3_finalize(stmt);
+	}
+	pthread_mutex_unlock(&db_lock);
+	return found;
+}
+
+int library_index_track_number(const library_index_t *ix, int index) {
+	if (!ix || ix->kind != LIBRARY_LIST_TRACKS || index < 0 || index >= ix->count) {
+		return 0;
+	}
+	int number = 0;
+	pthread_mutex_lock(&db_lock);
+	sqlite3_stmt *stmt = NULL;
+	if (db && ix->generation == generation[ix->domain] &&
+		sqlite3_prepare_v2(db, "SELECT dis_id FROM MEDIA_TABLE WHERE rowid = ?1", -1, &stmt, NULL) == SQLITE_OK) {
+		number = row_int(ix, stmt, index);
+		sqlite3_finalize(stmt);
+	}
+	pthread_mutex_unlock(&db_lock);
+	return number;
+}
+
 int library_index_window(const library_index_t *ix, int offset, int count, library_row_cb cb, void *user) {
 	if (!ix || !cb || offset < 0 || count <= 0 || offset >= ix->count) {
 		return 0;

@@ -82,6 +82,7 @@ typedef struct {
 // repaints everything using it.
 extern lv_style_t theme_style_screen;
 extern lv_style_t theme_style_panel;
+extern lv_style_t theme_style_statusbar; // over theme_style_panel, on the status bar only
 extern lv_style_t theme_style_card;
 extern lv_style_t theme_style_card_pressed;
 extern lv_style_t theme_style_text;

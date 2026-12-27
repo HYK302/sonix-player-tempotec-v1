@@ -139,6 +139,7 @@ lv_obj_t *medialist_albums_screen;
 #define INDEX_HINT_MS 450	// the big letter outstays the finger by a moment
 #define INDEX_MIN_ROWS 30	// shorter lists are quicker to just scroll
 #define INDEX_ENGAGE_PX 6	// upward or downward movement that claims the press
+#define INDEX_YEARS_MAX 128 // distinct years a list by year can jump to
 
 typedef struct {
 	char *name;
@@ -161,6 +162,7 @@ typedef struct {
 typedef struct {
 	lv_obj_t *button;
 	lv_obj_t *icon;
+	lv_obj_t *number; // the track number, in the picture's place inside an album; NULL on name lists
 	lv_obj_t *text;	 // title and badge, stacked, so one does not sit on the other
 	lv_obj_t *label;
 	lv_obj_t *detail;	// the line under the title: the badge and the artist
@@ -268,6 +270,11 @@ typedef struct {
 	int index_row[INDEX_BUCKETS];
 	bool index_enabled; // this list is one the strip makes sense on
 	bool index_desc;	// the list runs Z-A, so the strip does too
+	// On a list by year the strip holds its years instead of the letters, and
+	// this is how many: 0 on a list by name.
+	int index_year_count;
+	int index_years[INDEX_YEARS_MAX];	 // 0 for the rows without a year
+	int index_year_rows[INDEX_YEARS_MAX]; // where each begins
 	uint32_t index_wanted_at;
 	uint32_t index_hint_at;
 	// Where a press on the strip started, and whether it has turned out to be
@@ -775,6 +782,15 @@ static void panel_grid_metrics(const panel_t *p, albumgrid_metrics_t *out) {
 	albumgrid_measure(width, height, lv_font_get_line_height(GRID_CAPTION_FONT), out);
 }
 
+// What is left of the panel's width beside the columns, halved: the tiles are
+// as wide as a screenful of them allows, which is less than the panel, and the
+// grid sits in the middle of it.
+static int grid_inset(const panel_t *p, const albumgrid_metrics_t *m) {
+	int width = p->cfg ? (int)(p->cfg->screen_width - 2 * p->cfg->padding) : (int)lv_obj_get_width(p->body);
+	int spare = width - (m->columns * m->pitch_x - m->gap);
+	return spare > 0 ? spare / 2 : 0;
+}
+
 // The canvas height the rows need: one pitch each in a list, whole rows of
 // tiles in the grid.
 static int body_height(panel_t *p) {
@@ -830,13 +846,19 @@ static void row_show_glyph(panel_t *p, row_t *row) {
 	lv_obj_set_style_image_recolor_opa(row->icon, LV_OPA_COVER, 0);
 }
 
+// The tracks of one album: every row would carry the same cover, so they carry
+// their track numbers instead.
+static bool panel_shows_numbers(const panel_t *p) {
+	return p->is_tracks && !p->from_paths && p->kind == LIBRARY_LIST_TRACKS && p->filter == LIBRARY_FILTER_ALBUM;
+}
+
 // The plain name lists -- Artists, Album artists, Genres, Years -- carry no
 // icon: the same glyph on every row distinguishes nothing, and without it the
 // name gets the full width. Albums keeps its icon, since there it becomes the
 // cover art, and so do tracks.
 static bool panel_shows_icons(const panel_t *p) {
 	if (p->is_tracks) {
-		return true;
+		return !panel_shows_numbers(p);
 	}
 	switch (p->kind) {
 	case LIBRARY_LIST_ARTISTS:
@@ -1798,7 +1820,7 @@ static void row_bind(panel_t *p, row_t *row, int index) {
 		albumgrid_metrics_t m;
 		panel_grid_metrics(p, &m);
 		lv_obj_set_size(row->button, m.tile_w, m.tile_h);
-		lv_obj_set_pos(row->button, albumgrid_tile_x(index, &m), albumgrid_tile_y(index, &m));
+		lv_obj_set_pos(row->button, grid_inset(p, &m) + albumgrid_tile_x(index, &m), albumgrid_tile_y(index, &m));
 	} else {
 		// Restore both x and the full row size when leaving grid mode; setting
 		// y alone leaves odd tiles shifted right and narrow.
@@ -1896,6 +1918,15 @@ static void row_bind(panel_t *p, row_t *row, int index) {
 		}
 	} else {
 		lv_obj_set_hidden(row->icon, true);
+	}
+	if (row->number) {
+		bool numbered = panel_shows_numbers(p);
+		lv_obj_set_hidden(row->number, !numbered);
+		if (numbered) {
+			// A file with no number in its tags counts by its place.
+			int number = library_index_track_number(p->ix, index);
+			lv_label_set_text_fmt(row->number, "%d", number > 0 ? number : index + 1);
+		}
 	}
 	row_update_playmark(p, row);
 	row_update_detail(p, row, index, path);
@@ -2288,6 +2319,42 @@ static void index_hint_show(panel_t *p, int slot) {
 	p->index_hint_at = lv_tick_get();
 }
 
+static bool index_by_year(const panel_t *p) {
+	return !p->from_paths && (p->list_order == LIBRARY_ORDER_YEAR || p->list_order == LIBRARY_ORDER_YEAR_DESC);
+}
+
+// The year the i-th of the strip's labels stands for: one each while they fit,
+// and spread evenly over the years, both ends included, when they do not.
+static int index_year_slot(const panel_t *p, int i) {
+	int count = p->index_year_count;
+	if (count <= p->index_shown || p->index_shown < 2) {
+		return i;
+	}
+	return (i * (count - 1) + (p->index_shown - 1) / 2) / (p->index_shown - 1);
+}
+
+// The strip of a list by year. The years are printed by their last two digits,
+// which is what its width holds; the card in the middle says them in full.
+static void index_rebuild_years(panel_t *p) {
+	p->index_year_count = library_index_year_starts(p->ix, p->index_years, p->index_year_rows, INDEX_YEARS_MAX);
+	if (p->index_year_count < 2) {
+		p->index_enabled = false; // nowhere to jump to
+		return;
+	}
+	for (int i = 0; i < p->index_shown; i++) {
+		bool used = i < p->index_year_count;
+		lv_obj_set_hidden(p->index_letters[i], !used);
+		if (used) {
+			int year = p->index_years[index_year_slot(p, i)];
+			if (year > 0) {
+				lv_label_set_text_fmt(p->index_letters[i], "%02d", year % 100);
+			} else {
+				lv_label_set_text(p->index_letters[i], "-");
+			}
+		}
+	}
+}
+
 // Rebuilds the letter -> row map from the model, and decides whether this list
 // gets a strip at all.
 static void index_rebuild(panel_t *p, bool enabled, bool descending) {
@@ -2305,6 +2372,20 @@ static void index_rebuild(panel_t *p, bool enabled, bool descending) {
 
 	if (!p->index_enabled) {
 		return;
+	}
+
+	bool by_year = index_by_year(p);
+	p->index_year_count = 0;
+	if (p->index_hint_label) {
+		// Four digits do not fit the card at the letters' size.
+		lv_obj_set_style_text_font(p->index_hint_label, by_year ? &font_ui_32 : &font_ui_64_bold, 0);
+	}
+	if (by_year) {
+		index_rebuild_years(p);
+		return;
+	}
+	for (int i = 0; i < p->index_shown; i++) {
+		lv_obj_set_hidden(p->index_letters[i], false);
 	}
 
 	// Where each letter's rows begin.
@@ -2384,6 +2465,18 @@ static void index_rebuild(panel_t *p, bool enabled, bool descending) {
 	}
 }
 
+static void index_scroll_to_row(panel_t *p, int row) {
+	int target = row * ROW_PITCH;
+	if (panel_is_album_grid(p)) {
+		albumgrid_metrics_t m;
+		panel_grid_metrics(p, &m);
+		target = albumgrid_tile_y(row, &m);
+	}
+	lv_obj_scroll_to_y(p->list, target, LV_ANIM_OFF);
+	p->saved_scroll = lv_obj_get_scroll_y(p->list);
+	window_update(p);
+}
+
 static void index_go(panel_t *p, int slot) {
 	if (slot < 0) {
 		slot = 0;
@@ -2399,15 +2492,47 @@ static void index_go(panel_t *p, int slot) {
 		return;
 	}
 
-	int target = row * ROW_PITCH;
-	if (panel_is_album_grid(p)) {
-		albumgrid_metrics_t m;
-		panel_grid_metrics(p, &m);
-		target = albumgrid_tile_y(row, &m);
+	index_scroll_to_row(p, row);
+}
+
+// The same for a list by year: the year under the finger, in the middle of the
+// screen, and the first row of it at the top of the list.
+static void index_go_year_at(panel_t *p, lv_point_t point) {
+	int count = p->index_year_count;
+	int slot = 0;
+	if (count <= p->index_shown) {
+		// Every year has its label: the nearest one.
+		int best = INT32_MAX;
+		for (int i = 0; i < count; i++) {
+			lv_area_t area;
+			lv_obj_get_coords(p->index_letters[i], &area);
+			int distance = LV_ABS(point.y - (area.y1 + area.y2) / 2);
+			if (distance < best) {
+				best = distance;
+				slot = i;
+			}
+		}
+	} else {
+		lv_area_t top_area;
+		lv_area_t bottom_area;
+		lv_obj_get_coords(p->index_letters[0], &top_area);
+		lv_obj_get_coords(p->index_letters[p->index_shown - 1], &bottom_area);
+		int span = bottom_area.y2 - top_area.y1;
+		slot = span > 0 ? (point.y - top_area.y1) * count / span : 0;
+		slot = LV_CLAMP(0, slot, count - 1);
 	}
-	lv_obj_scroll_to_y(p->list, target, LV_ANIM_OFF);
-	p->saved_scroll = lv_obj_get_scroll_y(p->list);
-	window_update(p);
+
+	if (p->index_hint && p->index_hint_label) {
+		if (p->index_years[slot] > 0) {
+			lv_label_set_text_fmt(p->index_hint_label, "%d", p->index_years[slot]);
+		} else {
+			lv_label_set_text(p->index_hint_label, "-");
+		}
+		lv_obj_set_hidden(p->index_hint, false);
+		lv_obj_move_foreground(p->index_hint);
+		p->index_hint_at = lv_tick_get();
+	}
+	index_scroll_to_row(p, p->index_year_rows[slot]);
 }
 
 // The slot the finger is over. Asked of the letters themselves rather than
@@ -2417,6 +2542,10 @@ static void index_go(panel_t *p, int slot) {
 static void index_go_at(panel_t *p, lv_point_t point) {
 	if (p->index_shown <= 0) {
 		return; // never built
+	}
+	if (p->index_year_count > 0) {
+		index_go_year_at(p, point);
+		return;
 	}
 	if (p->index_shown >= INDEX_BUCKETS) {
 		for (int slot = 0; slot < INDEX_BUCKETS; slot++) {
@@ -4107,6 +4236,16 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		lv_obj_set_style_radius(row->icon, 6, 0);
 		lv_obj_set_style_clip_corner(row->icon, true, 0);
 
+		row->number = NULL;
+		if (is_tracks) {
+			row->number = lv_label_create(row->button);
+			lv_obj_set_width(row->number, bp_pick(28, 56)); // three digits
+			lv_obj_set_style_text_align(row->number, LV_TEXT_ALIGN_CENTER, 0);
+			lv_obj_add_style(row->number, &theme_style_text_dim, 0);
+			lv_obj_set_style_text_font(row->number, ROW_TITLE_FONT, 0);
+			lv_obj_set_hidden(row->number, true);
+		}
+
 		// The title, and under it the quality badge and the artist. A column
 		// rather than the label alone: with those in the row itself they would
 		// sit beside the title and eat the width the title needs.
@@ -4446,7 +4585,7 @@ static void panel_open(const char *title, library_list_t kind, library_filter_t 
 		lv_obj_set_style_image_recolor(lv_obj_get_child(p->reverse_btn, 0),
 									   fav_reversed ? theme()->accent : theme()->text_primary, 0);
 	}
-	bool by_date = sort_by_date(p) || sort_by_year(p);
+	bool by_date = sort_by_date(p);
 	sort_icon_paint(p);
 	lv_obj_move_foreground(p->corner);
 
@@ -4491,7 +4630,7 @@ static void panel_open(const char *title, library_list_t kind, library_filter_t 
 	// records. The others are either short (an artist's albums) or not filed by
 	// letter at all (an artist's tracks gathered by record, Favourites in the
 	// order they were starred), and a strip of letters on those would point at
-	// rows that are not where it says.
+	// rows that are not where it says. By year they get it with the years in it.
 	p->index_wanted = !by_date && ((kind == LIBRARY_LIST_TRACKS && filter == LIBRARY_FILTER_NONE) ||
 								   (kind == LIBRARY_LIST_ALBUMS && !artist_albums) || kind == LIBRARY_LIST_ARTISTS ||
 								   kind == LIBRARY_LIST_ALBUM_ARTISTS);

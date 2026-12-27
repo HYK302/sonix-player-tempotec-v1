@@ -78,6 +78,7 @@ typedef struct {
 	bool sgm31324_led;		   // the status LED is an SGM31324 RGB controller on I2C bus 0 (led.h)
 	bool cs43131;			   // one CS43131, 3.5 mm only, no HBC3000 (alsa-controls.h)
 	bool tap_wake;			   // the touch controller can wake the screen (power.h)
+	bool tap_wake_held;		   // no gesture mode: tap wake works by keeping the panel powered (power.c)
 	bool one_flank;			   // every button on the right flank (remap.c)
 	bool media_keys_swapped;   // KEY_NEXTSONG is the upper skip key, not next (system.c)
 	bool headset_switch_idle_one; // the one jack switch reads 1 with the sockets empty (alsa-controls.c)

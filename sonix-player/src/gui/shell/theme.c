@@ -19,6 +19,7 @@
 
 lv_style_t theme_style_screen;
 lv_style_t theme_style_panel;
+lv_style_t theme_style_statusbar;
 lv_style_t theme_style_card;
 lv_style_t theme_style_card_pressed;
 lv_style_t theme_style_text;
@@ -536,6 +537,15 @@ static void apply_palette(void) {
 	lv_style_set_bg_color(&theme_style_panel, active->panel);
 	lv_style_set_bg_opa(&theme_style_panel, glass ? THEME_GLASS_PANEL_OPA : LV_OPA_COVER);
 
+	// Light's panel is white and its page is grey, which leaves the status bar
+	// standing out as a white strip. There it takes the page's colour; every
+	// other theme leaves this empty and shows theme_style_panel underneath.
+	if (selected_kind == THEME_KIND_LIGHT) {
+		lv_style_set_bg_color(&theme_style_statusbar, active->screen_bg);
+	} else {
+		lv_style_remove_prop(&theme_style_statusbar, LV_STYLE_BG_COLOR);
+	}
+
 	lv_style_set_bg_color(&theme_style_card, active->surface);
 	lv_style_set_text_color(&theme_style_card, active->text_primary);
 	lv_style_set_bg_opa(&theme_style_card, glass ? THEME_GLASS_CARD_OPA : LV_OPA_COVER);
@@ -848,6 +858,8 @@ void theme_init(void) {
 
 	lv_style_init(&theme_style_panel);
 	lv_style_set_bg_opa(&theme_style_panel, LV_OPA_COVER);
+
+	lv_style_init(&theme_style_statusbar);
 
 	lv_style_init(&theme_style_card);
 	lv_style_set_bg_opa(&theme_style_card, LV_OPA_COVER);

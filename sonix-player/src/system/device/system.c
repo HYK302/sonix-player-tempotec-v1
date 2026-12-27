@@ -2187,7 +2187,12 @@ static void *input_thread_func(void *arg) {
 		}
 
 		if (ev.value == 1) {
-			power_notify_activity(); // any physical button counts as use
+			// Any physical button counts as use. A touch on a dark screen does
+			// not: in a pocket those would put standby off for ever. The second
+			// tap of a wake counts through power_notify_power_button().
+			if (ev.code < 0x100 || power_screen_is_on()) {
+				power_notify_activity();
+			}
 
 			// Volume + power: if a combination has fired -- now, or because the
 			// other key was already down -- this key belongs to it. The volume

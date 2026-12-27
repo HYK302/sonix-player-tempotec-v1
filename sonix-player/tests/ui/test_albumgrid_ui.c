@@ -95,7 +95,14 @@ void geniusui_start(const char *seed_path) { (void)seed_path; }
 void playlistpage_add_track(const char *track_path) { (void)track_path; }
 void playlistpage_add_tracks(const char *const *paths, int count) { (void)paths; (void)count; }
 void playlistpage_add_favourites(const char *const *paths, int count) { (void)paths; (void)count; }
-void popover_show(lv_obj_t *anchor, const popover_item_t *items, int count) { (void)anchor; (void)items; (void)count; }
+static popover_item_t popover_items[8];
+static int popover_count;
+void popover_show(lv_obj_t *anchor, const popover_item_t *items, int count) {
+	(void)anchor;
+	assert(count <= 8);
+	memcpy(popover_items, items, (size_t)count * sizeof(*items));
+	popover_count = count;
+}
 void confirm_show(const char *title, const char *message, const char *ok_label, void (*on_ok)(void *user), void *user) {
 	(void)title; (void)message; (void)ok_label; (void)on_ok; (void)user;
 }
@@ -254,6 +261,17 @@ bool library_index_buckets(const library_index_t *ix, int counts[LIBRARY_INDEX_B
 	}
 	return true;
 }
+// Two albums a year from 1990 on.
+int library_index_year_starts(const library_index_t *ix, int *years, int *rows, int max) {
+	int n = 0;
+	for (int row = 0; ix && row < ix->count && n < max; row += 2, n++) {
+		years[n] = 1990 + row / 2;
+		rows[n] = row;
+	}
+	return n;
+}
+// The third track carries no number.
+int library_index_track_number(const library_index_t *ix, int index) { (void)ix; return index == 2 ? 0 : index + 1; }
 char library_index_letter(const char *name) { return name && name[0] ? name[0] : '#'; }
 int library_index_slot(char letter) {
 	if (letter >= 'A' && letter <= 'Z') {
@@ -309,6 +327,21 @@ static lv_obj_t *find_label(lv_obj_t *obj, const char *text) {
 			return child;
 		}
 		lv_obj_t *found = find_label(child, text);
+		if (found) {
+			return found;
+		}
+	}
+	return NULL;
+}
+
+static lv_obj_t *find_image(lv_obj_t *obj, const void *src) {
+	uint32_t count = lv_obj_get_child_count(obj);
+	for (uint32_t i = 0; i < count; i++) {
+		lv_obj_t *child = lv_obj_get_child(obj, (int32_t)i);
+		if (lv_obj_check_type(child, &lv_image_class) && lv_image_get_src(child) == src) {
+			return child;
+		}
+		lv_obj_t *found = find_image(child, src);
 		if (found) {
 			return found;
 		}
@@ -394,6 +427,9 @@ int main(void) {
 	albumgrid_metrics_t m;
 	albumgrid_measure(228, 248, lv_font_get_line_height(&font_ui_14), &m);
 	assert(m.columns == 2 && m.rows == 2);
+	// The grid is centred: the same air on both sides of it.
+	int inset = (228 - (2 * m.tile_w + m.gap)) / 2;
+	assert(inset > 0);
 	for (int i = 0; i < 4; i++) {
 		lv_obj_t *lbl = find_label(medialist_screen, ALBUMS[i].name);
 		assert(lbl);
@@ -402,7 +438,7 @@ int main(void) {
 		lv_area_t ba, la;
 		lv_obj_get_coords(btn, &ba);
 		lv_obj_get_coords(lbl, &la);
-		assert(ba.x1 - body_a.x1 == albumgrid_tile_x(i, &m));
+		assert(ba.x1 - body_a.x1 == inset + albumgrid_tile_x(i, &m));
 		assert(ba.y1 - body_a.y1 == albumgrid_tile_y(i, &m));
 		assert(ba.x2 - ba.x1 + 1 == m.tile_w);
 		assert(ba.y2 - ba.y1 + 1 == m.tile_h);
@@ -481,7 +517,7 @@ int main(void) {
 	lv_obj_update_layout(medialist_screen);
 	lv_area_t b1;
 	lv_obj_get_coords(button_of(find_label(medialist_screen, ALBUMS[1].name)), &b1);
-	assert(b1.x1 - body_a.x1 == albumgrid_tile_x(1, &m));
+	assert(b1.x1 - body_a.x1 == inset + albumgrid_tile_x(1, &m));
 	assert(b1.y1 - body_a.y1 == 0);
 	assert(b1.x2 - b1.x1 + 1 == m.tile_w);
 
@@ -522,7 +558,7 @@ int main(void) {
 			lv_obj_get_coords(artist_body, &abody_a);
 			lv_obj_get_coords(tile, &tile_a);
 			lv_obj_get_coords(artist_list, &list_a);
-			assert(tile_a.x1 - abody_a.x1 == albumgrid_tile_x(idx, &m));
+			assert(tile_a.x1 - abody_a.x1 == inset + albumgrid_tile_x(idx, &m));
 			assert(tile_a.y1 - abody_a.y1 == albumgrid_tile_y(idx, &m));
 			assert(tile_a.y1 >= list_a.y1 && tile_a.y2 <= list_a.y2);
 		}
@@ -599,6 +635,55 @@ int main(void) {
 	assert(lv_obj_get_scroll_y(top_list) == albumgrid_tile_y(30, &m));
 	lv_obj_t *lbl31 = find_label(medialist_screen, "Album 31");
 	assert(lbl31 && !lv_obj_is_hidden(button_of(lbl31)));
+
+	// By year the strip jumps to years the way it jumps to letters: 60 albums,
+	// 30 years, and a tap on '99 lands on the first album of 1999.
+	lv_obj_t *sort = find_image(medialist_screen, &icon_sort_az);
+	assert(sort);
+	lv_obj_send_event(button_of(sort), LV_EVENT_CLICKED, NULL);
+	assert(popover_count == 6);
+	popover_items[4].action(popover_items[4].user); // year, ascending
+	lv_obj_scroll_to_y(top_list, m.pitch_y, LV_ANIM_OFF);
+	lv_obj_send_event(top_list, LV_EVENT_SCROLL, NULL);
+	lv_obj_update_layout(medialist_screen);
+	lv_obj_t *year_label = find_label(medialist_screen, "90");
+	assert(year_label && !lv_obj_is_hidden(lv_obj_get_parent(year_label)));
+	dump_snapshot(medialist_screen, "years");
+	lv_obj_get_coords(year_label, &oa);
+	lv_obj_t *last_label = find_label(medialist_screen, "19");
+	assert(last_label);
+	lv_area_t la;
+	lv_obj_get_coords(last_label, &la);
+	lv_tick_inc(1000);
+	ptr_x = (oa.x1 + oa.x2) / 2;
+	ptr_y = oa.y1 + ((la.y2 - oa.y1) * 19 + 29) / 60; // the middle of the 10th of 30
+	ptr_state = LV_INDEV_STATE_PRESSED;
+	lv_indev_read(indev);
+	lv_tick_inc(30);
+	ptr_state = LV_INDEV_STATE_RELEASED;
+	lv_indev_read(indev);
+	lv_obj_update_layout(medialist_screen);
+	assert(find_label(medialist_screen, "1999"));
+	assert(lv_obj_get_scroll_y(top_list) == albumgrid_tile_y(18, &m));
+	dump_snapshot(medialist_screen, "year-jump");
+
+	// Inside an album the rows carry track numbers, not covers.
+	fake_album_count = 4;
+	medialist_open("In Rainbows", LIBRARY_LIST_TRACKS, LIBRARY_FILTER_ALBUM, "In Rainbows");
+	lv_obj_update_layout(medialist_tracks_screen);
+	dump_snapshot(medialist_tracks_screen, "tracks");
+	for (int i = 0; i < 4; i++) {
+		char number[8];
+		snprintf(number, sizeof(number), "%d", i + 1);
+		lv_obj_t *lbl = find_label(medialist_tracks_screen, number);
+		assert(lbl && !lv_obj_is_hidden(lbl));
+		assert(lv_obj_is_hidden(lv_obj_get_child(lv_obj_get_parent(lbl), 0)));
+	}
+	// Every other track list keeps its covers.
+	medialist_open("tracks", LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE, NULL);
+	lv_obj_t *any = find_label(medialist_tracks_screen, "1");
+	assert(any && lv_obj_is_hidden(any));
+	assert(!lv_obj_is_hidden(lv_obj_get_child(lv_obj_get_parent(any), 0)));
 
 	printf("albumgrid-ui: 2x2 grid toggles on and restores clean single-column list rows\n");
 	return 0;
