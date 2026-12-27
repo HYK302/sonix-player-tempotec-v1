@@ -1413,7 +1413,9 @@ bool playlist_is_album_queue(void) {
 		library_index_spec_t spec;
 		library_index_describe(source_ix, &spec);
 		if (spec.valid && spec.kind == LIBRARY_LIST_TRACKS &&
-			(spec.filter == LIBRARY_FILTER_ALBUM || spec.order == LIBRARY_ORDER_ALBUM)) {
+			(spec.filter == LIBRARY_FILTER_ALBUM || spec.order == LIBRARY_ORDER_ALBUM ||
+			 // An artist's or a year's records, one after the other by date.
+			 (spec.order == LIBRARY_ORDER_YEAR && spec.filter != LIBRARY_FILTER_NONE))) {
 			return true;
 		}
 	}

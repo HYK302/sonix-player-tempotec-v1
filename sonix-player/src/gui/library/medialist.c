@@ -513,13 +513,24 @@ static bool sort_can_year(library_list_t kind, library_filter_t filter) {
 	return (kind == LIBRARY_LIST_TRACKS || kind == LIBRARY_LIST_ALBUMS) && filter == LIBRARY_FILTER_NONE;
 }
 
+// The lists that always run by release date: an artist's records, and whatever
+// came out in one year.
+static bool sort_is_released(library_list_t kind, library_filter_t filter) {
+	return (kind == LIBRARY_LIST_ALBUMS &&
+			(filter == LIBRARY_FILTER_ARTIST || filter == LIBRARY_FILTER_ALBUM_ARTIST)) ||
+		   ((kind == LIBRARY_LIST_ALBUMS || kind == LIBRARY_LIST_TRACKS) && filter == LIBRARY_FILTER_YEAR);
+}
+
 // The order a list is opened with, and whether the handle reads it backwards.
 // Z-A and newest first are the ascending list read backwards; by year the
 // database runs it either way itself, so the rows without a year stay at the
 // end in both.
 static void sort_order_for(library_list_t kind, library_filter_t filter, library_order_t *order, bool *desc) {
 	bool reversed = sort_is_desc(kind);
-	if (sort_can_year(kind, filter) && sort_is_year(kind)) {
+	if (sort_is_released(kind, filter)) {
+		*order = LIBRARY_ORDER_YEAR;
+		*desc = false;
+	} else if (sort_can_year(kind, filter) && sort_is_year(kind)) {
 		*order = reversed ? LIBRARY_ORDER_YEAR_DESC : LIBRARY_ORDER_YEAR;
 		*desc = false;
 	} else if (sort_can_date(kind, filter) && sort_is_added(kind)) {
@@ -3570,7 +3581,7 @@ static library_index_t *menu_tracks_open(panel_t *p) {
 		ix = library_index_clone(p->ix);
 	} else if (p->kind == LIBRARY_LIST_ALBUMS) {
 		ix = library_index_open(LIBRARY_LIST_TRACKS, p->filter, p->filter_value[0] ? p->filter_value : NULL,
-								LIBRARY_ORDER_ALBUM, false);
+								sort_is_released(p->kind, p->filter) ? LIBRARY_ORDER_YEAR : LIBRARY_ORDER_ALBUM, false);
 	}
 
 	if (ix && library_index_count(ix) > 0) {

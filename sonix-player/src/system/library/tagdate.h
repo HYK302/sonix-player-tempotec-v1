@@ -18,7 +18,8 @@ typedef struct {
 } tagdate_t;
 
 // Reads the date out of a tag's text, whichever shape it comes in: ISO with
-// dashes ("2026-03-12"), the same with slashes ("2026/03/12"), the compact
+// dashes ("2026-03-12"), the same with slashes ("2026/03/12") or dots
+// ("2026.03.12", "2026. 3. 12"), the compact
 // "20260312", and any of them followed by a time ("...T08:00:00", "... 08:00",
 // with a zone or not). What is missing stays missing: "2026-13" is a year,
 // "2026-02-99" is a year and a month, and a text with no date in it is false.

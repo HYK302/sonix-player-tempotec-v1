@@ -331,6 +331,67 @@ static void test_years_and_numbers(const char *path) {
 	library_index_close(ix);
 }
 
+// The names of a list, joined, against what they should be.
+static void check_names(library_list_t kind, library_filter_t filter, const char *value, library_order_t order,
+						const char *want) {
+	library_index_t *ix = library_index_open(kind, filter, value, order, false);
+	rows_t rows = {0};
+	library_index_window(ix, 0, 8, collect_cb, &rows);
+	char got[256] = "";
+	for (int i = 0; i < rows.count; i++) {
+		char name[256];
+		library_album_title(rows.name[i], name, sizeof(name));
+		snprintf(got + strlen(got), sizeof(got) - strlen(got), "%s%.20s", i ? " " : "", name);
+	}
+	if (strcmp(got, want) != 0) {
+		fprintf(stderr, "FAIL order: got \"%s\", want \"%s\"\n", got, want);
+		failures++;
+	}
+	library_index_close(ix);
+}
+
+// By release date and not just by year: an artist's records, a year's, and
+// everything. Names run against the dates, so neither can stand in for the other.
+static void test_release_dates(const char *path) {
+	library_close();
+	sqlite3 *db = NULL;
+	CHECK(sqlite3_open(path, &db) == SQLITE_OK);
+	const char *sql =
+		"DELETE FROM MEDIA_TABLE; DELETE FROM ALBUM_GROUP_TABLE; DELETE FROM ARTIST_LINK;"
+		"INSERT INTO MEDIA_TABLE(id,path,name,album,album_key,artist,album_artist,sortkey,year,released,dis_id) VALUES"
+		"(1,'/1','c1','C','k','X','X','c1',2010,20100105,1),(2,'/2','a1','A','k','X','X','a1',2010,20101224,1),"
+		// Its first track came out ahead of it, before B did.
+		"(3,'/3','d1','D','k','X','X','d1',2010,20100601,1),(4,'/4','d2','D','k','X','X','d2',2010,20100901,2),"
+		"(5,'/5','b1','B','k','X','X','b1',2010,20100702,1),"
+		// Only a year, from the tag and from an index made before there were dates.
+		"(6,'/6','f1','F','k','X','X','f1',2010,0,1),(7,'/7','e1','E','k','X','X','e1',2009,NULL,1),"
+		"(8,'/8','0','0','k','X','X','0',0,0,1);"
+		"INSERT INTO ALBUM_GROUP_TABLE(album,album_key,sortkey)"
+		" SELECT album, album_key, MIN(sortkey) FROM MEDIA_TABLE GROUP BY album, album_key;";
+	CHECK(sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK);
+	sqlite3_close(db);
+	CHECK(library_open(path));
+
+	const library_list_t albums = LIBRARY_LIST_ALBUMS, tracks = LIBRARY_LIST_TRACKS;
+	const library_order_t up = LIBRARY_ORDER_YEAR, down = LIBRARY_ORDER_YEAR_DESC;
+	check_names(albums, LIBRARY_FILTER_ARTIST, "X", up, "E F C B D A 0");
+	check_names(albums, LIBRARY_FILTER_ALBUM_ARTIST, "X", up, "E F C B D A 0");
+	check_names(albums, LIBRARY_FILTER_ARTIST, "X", LIBRARY_ORDER_DEFAULT, "0 A B C D E F");
+	check_names(albums, LIBRARY_FILTER_YEAR, "2010", up, "F C B D A");
+	check_names(albums, LIBRARY_FILTER_NONE, NULL, up, "E F C B D A 0");
+	check_names(albums, LIBRARY_FILTER_NONE, NULL, down, "A D B C F E 0");
+	// Playing an artist's or a year's records: in the same order, each one whole.
+	check_names(tracks, LIBRARY_FILTER_ARTIST, "X", up, "e1 f1 c1 b1 d1 d2 a1 0");
+	check_names(tracks, LIBRARY_FILTER_YEAR, "2010", up, "f1 c1 b1 d1 d2 a1");
+	// Every track goes by its own date.
+	check_names(tracks, LIBRARY_FILTER_NONE, NULL, up, "e1 f1 c1 d1 b1 d2 a1 0");
+
+	// The streaming reader agrees.
+	rows_t rows = {0};
+	CHECK(library_for_each_ordered(tracks, LIBRARY_FILTER_ARTIST, "X", up, collect_cb, &rows) == 8);
+	CHECK(strcmp(rows.name[0], "e1") == 0 && strcmp(rows.name[5], "d2") == 0 && strcmp(rows.name[7], "0") == 0);
+}
+
 int main(void) {
 	char dir[] = "/tmp/sonix-mostplayed-test-XXXXXX";
 	if (!mkdtemp(dir)) {
@@ -368,6 +429,7 @@ int main(void) {
 	test_replay_from_start_counts_again();
 	test_track_artists(db);
 	test_years_and_numbers(db);
+	test_release_dates(db);
 
 	library_close();
 

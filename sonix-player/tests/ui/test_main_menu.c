@@ -14,6 +14,7 @@
 #include "src/gui/library/libraryscan.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/library/music.h"
+#include "src/gui/library/playlist_icon.h"
 #include "src/gui/library/playlistpage.h"
 #include "src/gui/library/search.h"
 #include "src/gui/nowplaying/coverflow.h"
@@ -354,9 +355,9 @@ bool musicsettings_playlists_first(void) { return false; }
 static music_tile_id_t test_active_tiles[MUSIC_TILE_COUNT] = {
 	MUSIC_TILE_ALL_TRACKS, MUSIC_TILE_ALBUMS, MUSIC_TILE_ARTISTS,
 	MUSIC_TILE_ALBUM_ARTISTS, MUSIC_TILE_GENRES, MUSIC_TILE_YEARS,
-	MUSIC_TILE_PLAYLISTS, MUSIC_TILE_BROWSE, MUSIC_TILE_FAVOURITES,
+	MUSIC_TILE_PLAYLISTS, MUSIC_TILE_FAVOURITES,
 };
-static int test_active_tile_count = MUSIC_TILE_COUNT - 1;
+static int test_active_tile_count = MUSIC_TILE_COUNT - 2;
 
 int musicsettings_main_tiles(music_tile_id_t *out, int max) {
 	int n = test_active_tile_count < max ? test_active_tile_count : max;
@@ -1132,7 +1133,7 @@ int main(int argc, char **argv) {
 		{"albums", &icon_album, &music_screen, NULL},
 		{"music_years", &icon_menu_year, &music_screen, NULL},
 		{"music_most_played", &icon_menu_most_played, &music_screen, NULL},
-		{"playlists", &icon_menu_playlist, &music_screen, NULL},
+		{"playlists", &icon_playlists_tile, &music_screen, NULL},
 	};
 	lv_obj_t *section_grid = gridpage_build(streaming_screen, &cfg, entries, 5, 2, 3, true);
 	gridpage_set_tile_label_hidden(NULL, 0, true);
@@ -1365,7 +1366,7 @@ int main(int argc, char **argv) {
 		} else {
 			assert(year_tile.source == &icon_menu_year);
 			assert(most_tile.source == &icon_menu_most_played);
-			assert(play_tile.source == &icon_menu_playlist);
+			assert(play_tile.source == &icon_playlists_tile);
 		}
 		tile_metrics_t baseline[6];
 		for (int i = 0; i < 6; i++) {

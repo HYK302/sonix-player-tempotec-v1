@@ -12,6 +12,7 @@
 #include "src/gui/library/browser.h"
 #include "src/gui/library/libraryscan.h"
 #include "src/gui/library/medialist.h"
+#include "src/gui/library/playlist_icon.h"
 #include "src/gui/library/stats.h"
 #include "src/gui/library/playlistpage.h"
 #include "src/gui/library/search.h"
@@ -112,7 +113,7 @@ static grid_entry_t entry_for_tile(music_tile_id_t id) {
 	case MUSIC_TILE_YEARS:
 		return (grid_entry_t){"music_years", &icon_menu_year, NULL, open_years};
 	case MUSIC_TILE_PLAYLISTS:
-		return (grid_entry_t){"playlists", &icon_menu_playlist, NULL, open_playlists};
+		return (grid_entry_t){"playlists", &icon_playlists_tile, NULL, open_playlists};
 	case MUSIC_TILE_MOST_PLAYED:
 		return (grid_entry_t){"music_most_played", &icon_menu_most_played, NULL, open_most_played};
 	case MUSIC_TILE_FAVOURITES:

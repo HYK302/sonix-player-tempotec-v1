@@ -84,7 +84,7 @@ int main(void) {
 	int act_n = tilelayout_active(active, MUSIC_TILE_COUNT);
 	int hid_n = tilelayout_hidden(hidden, MUSIC_TILE_COUNT);
 	slugs(active, act_n, list, sizeof(list));
-	CHECK(strcmp(list, "all_tracks,albums,artists,album_artists,genres,years,playlists,browse,favourites") == 0);
+	CHECK(strcmp(list, "all_tracks,albums,artists,album_artists,genres,years,playlists,favourites") == 0);
 	CHECK(tile_in(active, act_n, MUSIC_TILE_MOST_PLAYED) == 0);
 	CHECK(tile_in(hidden, hid_n, MUSIC_TILE_MOST_PLAYED) == 1);
 	CHECK(act_n + hid_n == MUSIC_TILE_COUNT);
@@ -115,7 +115,7 @@ int main(void) {
 	slugs(active, act_n, list, sizeof(list));
 	// The four it named, minus the retired one, then the tiles it did not name.
 	// Favourites did not exist in this saved arrangement, so it arrives last.
-	CHECK(strcmp(list, "playlists,albums,artists,all_tracks,album_artists,genres,years,browse,favourites") == 0);
+	CHECK(strcmp(list, "playlists,albums,artists,all_tracks,album_artists,genres,years,favourites") == 0);
 	CHECK(tile_in(hidden, hid_n, MUSIC_TILE_MOST_PLAYED) == 1);
 	CHECK(act_n + hid_n == MUSIC_TILE_COUNT);
 
@@ -124,8 +124,8 @@ int main(void) {
 	// that offers it finds it where the user left it.
 	tilelayout_save(active, act_n, hidden, hid_n);
 	CHECK(strcmp(config_get("music", "main_tiles", ""),
-				 "playlists,albums,artists,all_tracks,album_artists,genres,years,browse,favourites") == 0);
-	CHECK(strcmp(config_get("music", "main_tiles_hidden", ""), "most_played") == 0);
+				 "playlists,albums,artists,all_tracks,album_artists,genres,years,favourites") == 0);
+	CHECK(strcmp(config_get("music", "main_tiles_hidden", ""), "most_played,browse") == 0);
 
 	// --- a config that hid it, as a user already could ----------------------
 	// Music > Settings > Library > Rearrange main page has offered this since
@@ -138,9 +138,9 @@ int main(void) {
 	act_n = tilelayout_active(active, MUSIC_TILE_COUNT);
 	hid_n = tilelayout_hidden(hidden, MUSIC_TILE_COUNT);
 	slugs(active, act_n, list, sizeof(list));
-	CHECK(strcmp(list, "all_tracks,albums,artists,album_artists,genres,years,playlists,browse,favourites") == 0);
+	CHECK(strcmp(list, "all_tracks,albums,artists,album_artists,genres,years,playlists,favourites") == 0);
 	slugs(hidden, hid_n, list, sizeof(list));
-	CHECK(strcmp(list, "most_played") == 0);
+	CHECK(strcmp(list, "browse,most_played") == 0);
 
 	// --- a name nothing knows ----------------------------------------------
 	// An unknown slug is dropped rather than read as some other tile, and the
@@ -152,7 +152,7 @@ int main(void) {
 	act_n = tilelayout_active(active, MUSIC_TILE_COUNT);
 	hid_n = tilelayout_hidden(hidden, MUSIC_TILE_COUNT);
 	slugs(active, act_n, list, sizeof(list));
-	CHECK(strcmp(list, "albums,years,all_tracks,artists,album_artists,genres,playlists,browse,favourites") == 0);
+	CHECK(strcmp(list, "albums,years,all_tracks,artists,album_artists,genres,playlists,favourites") == 0);
 	CHECK(act_n + hid_n == MUSIC_TILE_COUNT);
 
 	// --- the same slug in both columns -------------------------------------
@@ -195,16 +195,17 @@ int main(void) {
 	CHECK(parsed == MUSIC_TILE_FAVOURITES);
 	CHECK(!tilelayout_parse("not_a_tile", strlen("not_a_tile"), &parsed));
 	CHECK(!tilelayout_available(MUSIC_TILE_MOST_PLAYED));
+	CHECK(!tilelayout_available(MUSIC_TILE_BROWSE));
 	CHECK(tilelayout_available(MUSIC_TILE_ALBUMS));
 	CHECK(tilelayout_available(MUSIC_TILE_FAVOURITES));
 	CHECK(!tilelayout_available(MUSIC_TILE_COUNT));
 
-	// The page offers every tile but the one it retired, and offers them in the
+	// The page offers every tile but the two it retired, and offers them in the
 	// order a config that says nothing is read in -- the order checked at the
 	// top of this file, said here without a config in the way.
 	music_tile_id_t offered[MUSIC_TILE_COUNT];
 	int offered_n = tilelayout_offered(offered, MUSIC_TILE_COUNT);
-	CHECK(offered_n == MUSIC_TILE_COUNT - 1);
+	CHECK(offered_n == MUSIC_TILE_COUNT - 2);
 	CHECK(tile_in(offered, offered_n, MUSIC_TILE_MOST_PLAYED) == 0);
 	CHECK(offered_n > 0 && offered[0] == MUSIC_TILE_ALL_TRACKS);
 	CHECK(offered_n > 0 && offered[offered_n - 1] == MUSIC_TILE_FAVOURITES);

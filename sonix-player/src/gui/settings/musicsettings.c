@@ -2539,10 +2539,13 @@ static void build_library_page(gui_config_t *cfg) {
 	artist_refresh();
 	theme_register_refresh(artist_refresh);
 
-	settingsrow_toggle(container, "musicsettings_playlists_first", &playlists_first_switch, playlists_first_cb);
-	option_note(container, "musicsettings_playlists_first_note");
-	if (musicsettings_playlists_first()) {
-		lv_obj_add_state(playlists_first_switch, LV_STATE_CHECKED);
+	// It swaps a corner button for Browse, and the V1's header has no such button.
+	if (!bp_is_tempotec_v1()) {
+		settingsrow_toggle(container, "musicsettings_playlists_first", &playlists_first_switch, playlists_first_cb);
+		option_note(container, "musicsettings_playlists_first_note");
+		if (musicsettings_playlists_first()) {
+			lv_obj_add_state(playlists_first_switch, LV_STATE_CHECKED);
+		}
 	}
 
 	// Duplicate protection: what happens when a track already in the playlist is added again

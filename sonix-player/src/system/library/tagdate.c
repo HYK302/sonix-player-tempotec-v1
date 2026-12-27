@@ -39,16 +39,21 @@ static int digit_at(const char *s, int count) {
 	return value;
 }
 
+static bool is_separator(char c) { return c == '-' || c == '/' || c == '.'; }
+
 // The ISO shape, from just after the four year digits: a separator and a
 // month, then another separator and a day, each stopping at whatever follows
 // (a time, a zone, the far end of an ID3v2.4 range, or the end of the text).
 static void parse_iso_rest(tagdate_t *d, const char *p, int year) {
 	int month = 0;
 	int day = 0;
-	if (*p == '-' || *p == '/') {
+	if (is_separator(*p)) {
 		// One or two digits for each part: "2026-3-2" is written as often as
 		// "2026-03-02", and both are the same date.
 		p++;
+		while (*p == ' ') { // "2026. 3. 2"
+			p++;
+		}
 		int m = digit_at(p, 2);
 		int take = 2;
 		if (m < 0) {
@@ -58,8 +63,11 @@ static void parse_iso_rest(tagdate_t *d, const char *p, int year) {
 		if (m >= 0) {
 			month = m;
 			p += take;
-			if (*p == '-' || *p == '/') {
+			if (is_separator(*p)) {
 				p++;
+				while (*p == ' ') {
+					p++;
+				}
 				day = digit_at(p, 2);
 				if (day < 0) {
 					day = digit_at(p, 1);

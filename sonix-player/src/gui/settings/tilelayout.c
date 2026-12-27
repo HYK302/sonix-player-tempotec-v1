@@ -36,10 +36,11 @@ static const char *const SLUGS[MUSIC_TILE_COUNT] = {
 };
 
 // What the page offers, in the order an arrangement that says nothing is read
-// in: the library's own index first, then the browser, then Favourites.
+// in: the library's own index first, then Favourites. Browse is retired as Most played is: More > File
+// explorer and Appearance > Browse on home screen are the ways to the folders.
 static const music_tile_id_t OFFERED[] = {
 	MUSIC_TILE_ALL_TRACKS, MUSIC_TILE_ALBUMS,	  MUSIC_TILE_ARTISTS, MUSIC_TILE_ALBUM_ARTISTS, MUSIC_TILE_GENRES,
-	MUSIC_TILE_YEARS,	   MUSIC_TILE_PLAYLISTS, MUSIC_TILE_BROWSE, MUSIC_TILE_FAVOURITES,
+	MUSIC_TILE_YEARS,	   MUSIC_TILE_PLAYLISTS, MUSIC_TILE_FAVOURITES,
 };
 #define OFFERED_COUNT ((int)(sizeof(OFFERED) / sizeof(OFFERED[0])))
 

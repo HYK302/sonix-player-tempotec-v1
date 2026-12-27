@@ -1855,6 +1855,8 @@ static uint8_t parse_list(const char *saved, uint8_t *out, uint8_t cap, bool *pl
 // has no business writing to the card.
 #define QP_LAYOUT_VERSION 4
 
+static void hidden_remove(quickpanel_button_t button);
+
 static void order_load(void) {
 	if (order_loaded) {
 		return;
@@ -1979,6 +1981,17 @@ static void order_load(void) {
 	for (int i = grid; i < line_n; i++) {
 		if (line[i] < QP_BTN_COUNT) {
 			hidden[hidden_n++] = line[i];
+		}
+	}
+
+	// The podcast sleep timer has nothing to stop without the podcasts, so it is
+	// not offered in Settings either.
+	if (!addons_enabled("podcasts")) {
+		hidden_remove(QP_BTN_SLEEP_PODCAST);
+		for (int i = 0; i < QP_SLOT_COUNT; i++) {
+			if (slots[i] == QP_BTN_SLEEP_PODCAST) {
+				slots[i] = QP_BTN_NONE;
+			}
 		}
 	}
 }

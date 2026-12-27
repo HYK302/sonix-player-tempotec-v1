@@ -10,24 +10,10 @@
 // offer it. Adding a module is a row here, a switch that never leaves the
 // player, and the two questions -- "may I build?" -- at the places that build.
 //
-// Order is the Plugins page's: the services first, because they are the ones
-// people actually turn off, then what belongs beside the music, then the tools
-// and the games. The section tag is on every row so the page never has to know
+// Order is the Plugins page's: what belongs beside the music, then the tools and
+// the games. The streaming services have no row: see WITHDRAWN below. The section tag is on every row so the page never has to know
 // which id is what.
 static const addon_t ADDONS[] = {
-	{"tidal", "tidal", "addon_tidal_note", "plugins_section_services"},
-	{"qobuz", "qobuz", "addon_qobuz_note", "plugins_section_services"},
-	{"ytmusic", "YouTube Music", "Search, browse, stream and download music from YouTube Music. Requires an API key or relay.", "plugins_section_services"},
-	{"podcasts", "podcasts", "addon_podcasts_note", "plugins_section_services"},
-	// The offline catcher: feeds.txt on the card, read when Wi-Fi joins a
-	// network, new episodes downloaded into the Podcast folder. Opt-in even on
-	// an existing device, because it moves files onto the card and reads the
-	// network without being asked twice -- see addon_is_opt_in().
-	{"podcastcatcher", "podcast_catcher", "addon_podcastcatcher_note", "plugins_section_services"},
-	{"radio", "radio", "addon_radio_note", "plugins_section_services"},
-	{"subsonic", "subsonic", "addon_subsonic_note", "plugins_section_services"},
-	{"jellyfin", "jellyfin", "addon_jellyfin_note", "plugins_section_services"},
-	{"soundcloud", "soundcloud", "addon_soundcloud_note", "plugins_section_services"},
 	// What talks to a pair of earbuds over the Bluetooth link: the AirPods'
 	// battery and noise control through Apple's own protocol. Off means the
 	// worker that speaks it is never started and its page is not built.
@@ -70,6 +56,14 @@ static const addon_t ADDONS[] = {
 	{"pet", "pet", "addon_pet_note", "plugins_section_games"},
 };
 
+// The streaming services: no way in from the main menu, no switch in Plugins,
+// and off whatever an older configuration says, so that none of their pages is
+// built and none of their workers started. Their code is still here: to bring
+// one back, take it off this list and give it a row above.
+static const char *const WITHDRAWN[] = {
+	"tidal", "qobuz", "ytmusic", "podcasts", "podcastcatcher", "radio", "subsonic", "jellyfin", "soundcloud",
+};
+
 int addons_count(void) { return (int)(sizeof(ADDONS) / sizeof(ADDONS[0])); }
 
 const addon_t *addons_at(int index) {
@@ -91,15 +85,6 @@ const addon_t *addons_find(const char *id) {
 	return NULL;
 }
 
-// The modules that are never switched on by an update, however the seeding
-// goes. Everything else an existing device had stays on when the firmware is
-// updated, because a feature that disappears after an update is a bug; these
-// are different in kind -- they fetch from the network and write to the card
-// on their own -- so they wait to be asked for.
-static bool addon_is_opt_in(const char *id) {
-	return id && strcmp(id, "podcastcatcher") == 0;
-}
-
 // Fresh install defaults: a lean set. Everything not named here starts off.
 // The DSP modules that the player has always had on stay on, so the sound a
 // new owner hears out of the box is the sound this firmware has always made.
@@ -107,10 +92,6 @@ static bool addon_is_default_on(const char *id) {
 	if (!id) {
 		return false;
 	}
-	if (strcmp(id, "subsonic") == 0) return true;
-	if (strcmp(id, "jellyfin") == 0) return true;
-	if (strcmp(id, "soundcloud") == 0) return true;
-	if (strcmp(id, "ytmusic") == 0) return true;
 	if (strcmp(id, "eq") == 0) return true;
 	if (strcmp(id, "peq") == 0) return true;
 	if (strcmp(id, "mseb") == 0) return true;
@@ -125,6 +106,11 @@ static bool addon_is_default_on(const char *id) {
 bool addons_enabled(const char *id) {
 	if (!id) {
 		return true;
+	}
+	for (size_t i = 0; i < sizeof(WITHDRAWN) / sizeof(WITHDRAWN[0]); i++) {
+		if (strcmp(WITHDRAWN[i], id) == 0) {
+			return false;
+		}
 	}
 	return config_get_bool("addons", id, addon_is_default_on(id));
 }
@@ -149,9 +135,6 @@ void addons_seed(bool fresh_install) {
 	}
 	for (int i = 0; i < addons_count(); i++) {
 		bool on = fresh_install ? addon_is_default_on(ADDONS[i].id) : true;
-		if (addon_is_opt_in(ADDONS[i].id)) {
-			on = false;
-		}
 		config_set_bool("addons", ADDONS[i].id, on);
 	}
 	config_set_bool("addons", "seeded", true);

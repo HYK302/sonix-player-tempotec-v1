@@ -828,6 +828,7 @@ $(BUILD)/test_led_telemetry: $(LED_TELEMETRY_SRC) $(ROOT)/src/system/device/led.
 # and the scan's file-type probes are stubbed; the schema, the upsert and the
 # queries are the real ones. Plain C, no LVGL. See tests/README.md.
 MOSTPLAYED_SRC = test_mostplayed.c $(ROOT)/src/system/library/library.c \
+                 $(ROOT)/src/system/library/tagdate.c \
                  $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/utils.c
 .PHONY: mostplayed
 mostplayed: $(BUILD)/test_mostplayed
@@ -842,6 +843,7 @@ $(BUILD)/test_mostplayed: $(MOSTPLAYED_SRC) $(BUILD)/sqlite3_impl.o \
 # The explicit marker: real library.c and SQLite, no LVGL. The advisory's
 # own parsing is exercised with real M4A fixtures by `make tags`.
 EXPLICIT_SRC = test_explicit.c $(ROOT)/src/system/library/library.c \
+               $(ROOT)/src/system/library/tagdate.c \
                $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/utils.c
 .PHONY: explicit
 explicit: $(BUILD)/test_explicit
@@ -867,6 +869,7 @@ $(BUILD)/test_albumgrid: test_albumgrid.c $(ROOT)/src/gui/library/albumgrid.c \
 # one-a-minute write, the summary cards, the chart rows and the three top
 # lists, against the real database.
 LISTENINGSTATS_SRC = test_listeningstats.c $(ROOT)/src/system/library/library.c \
+                     $(ROOT)/src/system/library/tagdate.c \
                     $(ROOT)/src/system/library/listeningstats.c \
                     $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/utils.c
 .PHONY: listeningstats
@@ -884,6 +887,7 @@ $(BUILD)/test_listeningstats: $(LISTENINGSTATS_SRC) $(BUILD)/sqlite3_impl.o \
 # queue across a real database reopen, and no automatic card worker with Detect
 # changes off. Real library, CUE parser and SQLite; unrelated codecs are stubbed.
 PLAYBACKSTATE_SRC = test_playbackstate.c $(ROOT)/src/system/library/library.c \
+                    $(ROOT)/src/system/library/tagdate.c \
                     $(ROOT)/src/system/library/cue.c $(ROOT)/src/system/core/config.c \
                     $(ROOT)/src/system/core/utils.c
 .PHONY: playback-state
@@ -1040,7 +1044,7 @@ printf-flag:
 # Optional headless LVGL layout regression tests. Reuse the production config,
 # disabling SDL, FreeType and device drivers; no audio service is linked.
 UI_SRC = $(ROOT)/tests/ui/test_main_menu.c $(ROOT)/src/gui/shell/main_menu.c \
-         $(ROOT)/src/gui/library/music.c $(ROOT)/src/gui/shell/popover.c \
+         $(ROOT)/src/gui/library/music.c $(ROOT)/src/gui/library/playlist_icon.c $(ROOT)/src/gui/shell/popover.c \
          $(ROOT)/src/gui/shell/scrolltext.c \
          $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c $(ROOT)/src/gui/pet/peticon.c \
          $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
@@ -1567,6 +1571,20 @@ musictiles: $(BUILD)/test_musictiles
 $(BUILD)/test_musictiles: $(MUSICTILES_SRC) $(ROOT)/src/gui/settings/tilelayout.h $(ROOT)/src/gui/library/music_tiles.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(MUSICTILES_SRC) $(LDFLAGS) $(LDLIBS)
 
+# Taking hold of a scrollbar: the real scrollgrip.c on LVGL pages, under a pointer
+# the test moves.
+SCROLLGRIP_SRC = ui/test_scrollgrip.c $(ROOT)/src/gui/shell/scrollgrip.c
+
+.PHONY: scrollgrip
+scrollgrip: $(BUILD)/test_scrollgrip
+	$(BUILD)/test_scrollgrip
+
+$(BUILD)/test_scrollgrip: $(SCROLLGRIP_SRC) $(ROOT)/src/gui/shell/scrollgrip.h $(UI_LVGL_OBJ)
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -I$(ROOT)/lvgl \
+		-DLV_CONF_PATH='"$(abspath ui/lv_conf.h)"' -o $@ $(SCROLLGRIP_SRC) \
+		$(UI_LVGL_OBJ) $(LDFLAGS) $(LDLIBS)
+
 # Developer options: the USB 48 kHz compatibility row. The page is built by the
 # real devoptions_init(), so the row under test is the one the player draws, in
 # the place it draws it; what is checked is its position (under the External USB
@@ -1699,7 +1717,7 @@ $(BUILD)/test_stockkeys_ui: $(ROOT)/build_gen/streamkeys_key.h $(STOCKKEYS_UI_OB
 	$(CC) -o $@ $(STOCKKEYS_UI_OBJ) $(LDFLAGS) $(LDLIBS)
 
 .PHONY: ui
-ui: wifitransfer-ui batteryprofile-ui sdhealth-ui sdhealth-keys musictiles
+ui: wifitransfer-ui batteryprofile-ui sdhealth-ui sdhealth-keys musictiles scrollgrip
 ui: $(BUILD)/test_ytmusic_pages $(BUILD)/test_sleeve_hold
 ui: $(BUILD)/test_browser_grid $(BUILD)/test_qobuzgenregrid $(BUILD)/test_main_menu $(BUILD)/test_screensaver $(BUILD)/test_tools_pages $(BUILD)/test_wifi_pages $(BUILD)/test_chargescreen $(BUILD)/test_power_display $(BUILD)/test_touch_wake $(BUILD)/test_lyricsearch $(BUILD)/test_games $(BUILD)/test_peq_profiles $(BUILD)/test_quickpanel_layout $(BUILD)/test_bootlogo $(BUILD)/test_btreceiversession $(BUILD)/test_home_swipe $(BUILD)/test_switcher_scroll $(BUILD)/test_corners $(BUILD)/test_playbutton $(BUILD)/test_musicsettings_rows $(BUILD)/test_albumgrid_ui $(BUILD)/test_stats $(BUILD)/test_volume_overlay $(BUILD)/test_playerdeck $(BUILD)/test_vinylayout $(BUILD)/test_stickerlayout $(BUILD)/test_waveform_overlay $(BUILD)/test_hiresbadge_ui $(BUILD)/test_statusbar_ui $(BUILD)/test_stockkeys_ui $(BUILD)/test_tidal_pages $(BUILD)/test_tidal_playlist_add $(BUILD)/test_soundcloud_pages $(BUILD)/test_qobuz_pages $(BUILD)/test_jellyfin_pages $(BUILD)/test_fwupdate $(BUILD)/test_ota_auto $(BUILD)/test_system_devmode $(BUILD)/test_liquidglass $(BUILD)/test_coverflow_glass $(BUILD)/test_search_page
 	$(BUILD)/test_sleeve_hold ../../sonix-packer/assets/V1/usr/resource/sonix/language

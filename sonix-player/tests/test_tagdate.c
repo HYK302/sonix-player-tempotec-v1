@@ -43,6 +43,10 @@ int main(void) {
 	check("2026-3-2", 2026, 3, 2);
 	check("2026/03/12", 2026, 3, 12);
 	check("20260312", 2026, 3, 12);
+	check("2026.03.12", 2026, 3, 12);
+	check("2026. 3. 2", 2026, 3, 2);
+	check("2026. 3. 2.", 2026, 3, 2);
+	check("2026.", 2026, 0, 0);
 	check("  2026-03-12  ", 2026, 3, 12);
 
 	// A time, a zone, and the far end of an ID3v2.4 range follow the date

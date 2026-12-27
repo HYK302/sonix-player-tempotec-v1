@@ -24,6 +24,7 @@
 #include "src/gui/board_profile.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/gui.h"
+#include "src/gui/shell/scrollgrip.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/chargescreen.h"
 #include "src/gui/nowplaying/player.h"
@@ -1103,6 +1104,7 @@ static void tune_pointer(lv_indev_t *indev) {
 	}
 	tune_kinetic_scroll(indev);
 	lv_indev_add_event_cb(indev, tap_guard_cb, LV_EVENT_ALL, NULL);
+	scrollgrip_attach(indev);
 }
 
 // The panel of the player this binary was first written for, and what an

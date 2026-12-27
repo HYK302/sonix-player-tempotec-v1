@@ -26,6 +26,7 @@
 #include "src/system/decode/mp4.h"
 #include "src/system/decode/apedec.h"
 #include "src/system/library/metadata.h"
+#include "src/system/library/tagdate.h"
 #include "src/system/core/utils.h"
 
 // The schema.
@@ -206,6 +207,10 @@ static const char *const SCHEMA_COLUMNS[] = {
 	// index written before this column existed has no way to recover it
 	// without reading every file, so it stays unmarked until the next scan.
 	"ALTER TABLE MEDIA_TABLE ADD COLUMN explicit INT DEFAULT 0",
+	// The whole release date, as 20260312, for a tag that says more than the
+	// year; 0 for one that does not. Like the disc it is in the file and nowhere
+	// else: NULL until the card is scanned again, and such a row goes by its year.
+	"ALTER TABLE MEDIA_TABLE ADD COLUMN released INT",
 	"ALTER TABLE ALBUM_TABLE ADD COLUMN sortkey TEXT",
 	"ALTER TABLE ARTIST_TABLE ADD COLUMN sortkey TEXT",
 	"ALTER TABLE ALBUM_ARTIST_TABLE ADD COLUMN sortkey TEXT",
@@ -935,9 +940,25 @@ static void albumkey_sql(sqlite3_context *ctx, int argc, sqlite3_value **argv) {
 	"(SELECT MAX(CASE WHEN m.year > 0 THEN m.year END) FROM MEDIA_TABLE m"                                           \
 	" WHERE m.album = g.album AND m.album_key = g.album_key)"
 
-// A year as a sort key that sends the rows without one to the end, whichever
-// way the years run: past any real year going up, below any going down.
-#define YEAR_KEY_UP(expr) "IFNULL(" expr ", 1000000)"
+// When a track came out, as 20260312: the date where its tag has one, and the
+// head of the year where it has only that. NULL without a year. Its first four
+// digits are always the year's, so a list in this order is by year as well.
+#define RELEASED(t) "(CASE WHEN " t "year > 0 THEN MAX(IFNULL(" t "released, 0), " t "year * 10000) END)"
+
+// The same for the ALBUM_GROUP_TABLE row `g`: the latest of its tracks, as
+// ALBUM_GROUP_YEAR is.
+#define ALBUM_GROUP_RELEASED                                                                                          \
+	"(SELECT MAX(" RELEASED("m.") ") FROM MEDIA_TABLE m WHERE m.album = g.album AND m.album_key = g.album_key)"
+
+// And for the record a MEDIA_TABLE row is on, so that one whose tracks are
+// dated apart still plays through; a track on no record goes by its own.
+#define TRACK_RECORD_RELEASED                                                                                         \
+	"(CASE WHEN album <> '' THEN (SELECT MAX(" RELEASED("m.") ") FROM MEDIA_TABLE m"                                  \
+	" WHERE m.album = MEDIA_TABLE.album AND m.album_key = MEDIA_TABLE.album_key) ELSE " RELEASED("") " END)"
+
+// A date as a sort key that sends the rows without one to the end, whichever
+// way the dates run: past any real date going up, below any going down.
+#define YEAR_KEY_UP(expr) "IFNULL(" expr ", 1000000000)"
 #define YEAR_KEY_DOWN(expr) "IFNULL(" expr ", -1) DESC"
 #define TRACK_YEAR "(CASE WHEN year > 0 THEN year END)"
 
@@ -2255,16 +2276,22 @@ int library_for_each(library_list_t kind, library_filter_t filter, const char *v
 // one; everywhere else the titles read best alphabetically. The orders asked
 // for are the other cases: an artist's tracks with each record kept together
 // and in its own running order, every track by when it arrived, and every
-// track by year -- each year's records kept together and in their running
-// order, so playing the list plays the records through.
-static void track_order_sql(char *out, size_t size, library_order_t order, bool in_album, const char *by_name) {
+// track by release date -- each date's records kept together and in their
+// running order, so playing the list plays the records through. One artist's or
+// one year's tracks go by the date of the record (`narrowed`); on the whole
+// library that would be a lookup of every record for every track.
+static void track_order_sql(char *out, size_t size, library_order_t order, bool in_album, bool narrowed,
+							const char *by_name) {
 	if (order == LIBRARY_ORDER_ALBUM) {
 		snprintf(out, size, "album COLLATE listorder, " TRACK_ORDER_IN_ALBUM ", %s", by_name);
 	} else if (order == LIBRARY_ORDER_ADDED) {
 		snprintf(out, size, TRACK_ORDER_ADDED ", %s", by_name);
 	} else if (order == LIBRARY_ORDER_YEAR || order == LIBRARY_ORDER_YEAR_DESC) {
 		snprintf(out, size, "%s, album COLLATE listorder, " TRACK_ORDER_IN_ALBUM ", %s",
-				 order == LIBRARY_ORDER_YEAR ? YEAR_KEY_UP(TRACK_YEAR) : YEAR_KEY_DOWN(TRACK_YEAR), by_name);
+				 order == LIBRARY_ORDER_YEAR
+					 ? (narrowed ? YEAR_KEY_UP(TRACK_RECORD_RELEASED) : YEAR_KEY_UP(RELEASED("")))
+					 : (narrowed ? YEAR_KEY_DOWN(TRACK_RECORD_RELEASED) : YEAR_KEY_DOWN(RELEASED(""))),
+				 by_name);
 	} else if (in_album) {
 		snprintf(out, size, TRACK_ORDER_IN_ALBUM ", %s", by_name);
 	} else {
@@ -2278,7 +2305,7 @@ int library_for_each_ordered(library_list_t kind, library_filter_t filter, const
 		return 0; // a search is read through a handle
 	}
 
-	char sql[512];
+	char sql[1024];
 	const char *col = filter_column(filter);
 	// Same choice the handles make, for the same reason (see list_sql): the two
 	// expressions order identically, one of them with an index behind it.
@@ -2294,8 +2321,9 @@ int library_for_each_ordered(library_list_t kind, library_filter_t filter, const
 		snprintf(sql, sizeof(sql),
 				 "SELECT CAST(year AS TEXT), NULL, NULL FROM MEDIA_TABLE WHERE year > 0 GROUP BY year ORDER BY year");
 	} else if (kind == LIBRARY_LIST_TRACKS) {
-		char order_sql[256];
-		track_order_sql(order_sql, sizeof(order_sql), order, col && value && filter == LIBRARY_FILTER_ALBUM, by_name);
+		char order_sql[512];
+		track_order_sql(order_sql, sizeof(order_sql), order, col && value && filter == LIBRARY_FILTER_ALBUM,
+						col && value, by_name);
 		if (col && value) {
 			snprintf(sql, sizeof(sql), "SELECT name, path, artist FROM MEDIA_TABLE WHERE %s ORDER BY %s",
 					 filter_where(filter), order_sql);
@@ -2551,8 +2579,9 @@ static void list_sql(char *sql, size_t size, const char *select, library_list_t 
 	const char *by_name = list_uses_sortkey(kind) ? "sortkey" : "name COLLATE listorder";
 
 	if (kind == LIBRARY_LIST_TRACKS) {
-		char order_sql[256];
-		track_order_sql(order_sql, sizeof(order_sql), order, col && value && filter == LIBRARY_FILTER_ALBUM, by_name);
+		char order_sql[512];
+		track_order_sql(order_sql, sizeof(order_sql), order, col && value && filter == LIBRARY_FILTER_ALBUM,
+						col && value, by_name);
 		if (col && value) {
 			snprintf(sql, size, "SELECT %s FROM MEDIA_TABLE WHERE %s ORDER BY %s", select, filter_where(filter),
 					 order_sql);
@@ -2571,11 +2600,15 @@ static void list_sql(char *sql, size_t size, const char *select, library_list_t 
 	if (kind == LIBRARY_LIST_ALBUMS && col && value &&
 		(filter == LIBRARY_FILTER_ARTIST || filter == LIBRARY_FILTER_ALBUM_ARTIST || filter == LIBRARY_FILTER_GENRE ||
 		 filter == LIBRARY_FILTER_YEAR)) {
+		const char *by_date = order == LIBRARY_ORDER_YEAR		 ? YEAR_KEY_UP(ALBUM_GROUP_RELEASED) ", "
+							  : order == LIBRARY_ORDER_YEAR_DESC ? YEAR_KEY_DOWN(ALBUM_GROUP_RELEASED) ", "
+																 : "";
 		snprintf(sql, size,
-				 "SELECT %s FROM ALBUM_GROUP_TABLE WHERE album <> ''"
+				 "SELECT %s FROM ALBUM_GROUP_TABLE g WHERE album <> ''"
 				 " AND (album, album_key) IN (SELECT album, album_key FROM MEDIA_TABLE WHERE %s)"
-				 " ORDER BY %s",
-				 select, filter_where(filter), list_uses_sortkey(kind) ? "sortkey" : "album COLLATE listorder");
+				 " ORDER BY %s%s",
+				 select, filter_where(filter), by_date,
+				 list_uses_sortkey(kind) ? "sortkey" : "album COLLATE listorder");
 		return;
 	}
 
@@ -2591,10 +2624,11 @@ static void list_sql(char *sql, size_t size, const char *select, library_list_t 
 				 select, list_uses_sortkey(kind) ? "sortkey" : "album COLLATE listorder");
 		return;
 	}
-	// Every record by year, the albums of one year by name.
+	// Every record by release date, the albums of one date by name.
 	if ((order == LIBRARY_ORDER_YEAR || order == LIBRARY_ORDER_YEAR_DESC) && kind == LIBRARY_LIST_ALBUMS) {
 		snprintf(sql, size, "SELECT %s FROM ALBUM_GROUP_TABLE g WHERE album <> '' ORDER BY %s, %s", select,
-				 order == LIBRARY_ORDER_YEAR ? YEAR_KEY_UP(ALBUM_GROUP_YEAR) : YEAR_KEY_DOWN(ALBUM_GROUP_YEAR),
+				 order == LIBRARY_ORDER_YEAR ? YEAR_KEY_UP(ALBUM_GROUP_RELEASED)
+											 : YEAR_KEY_DOWN(ALBUM_GROUP_RELEASED),
 				 list_uses_sortkey(kind) ? "sortkey" : "album COLLATE listorder");
 		return;
 	}
@@ -2737,8 +2771,8 @@ library_index_t *library_index_open(library_list_t kind, library_filter_t filter
 		value = pattern;
 	}
 
-	char count_sql[PLAYLIST_TABLE_MAX + 256];
-	char rows_sql[PLAYLIST_TABLE_MAX + 256];
+	char count_sql[PLAYLIST_TABLE_MAX + 512];
+	char rows_sql[PLAYLIST_TABLE_MAX + 512];
 	char rows_select[64];
 	// A second column, for the A-Z buckets counted in this same pass.
 	//
@@ -3981,8 +4015,8 @@ static bool prepare_statements(void) {
 						   "INSERT OR REPLACE INTO MEDIA_TABLE"
 						   "(id,path,name,album,artist,genre,year,dis_id,ck_id,has_child_file,begin_time,end_time,"
 						   "cue_id,character,size,sample_rate,bit_rate,bit,channel,format,quality,album_pic_path,"
-						   "lrc_path,track_gain,track_peak,album_artist,ctime,mtime,sortkey,disc,album_key,explicit)"
-						   " VALUES(?,?,?,?,?,?,?,?,0,0,0,0,0,?,?,?,0,?,0,?,\'\',NULL,NULL,0,0,?,?,?,?,?,?,?)",
+						   "lrc_path,track_gain,track_peak,album_artist,ctime,mtime,sortkey,disc,album_key,explicit,released)"
+						   " VALUES(?,?,?,?,?,?,?,?,0,0,0,0,0,?,?,?,0,?,0,?,\'\',NULL,NULL,0,0,?,?,?,?,?,?,?,?)",
 						   -1, &stmt_track, NULL) != SQLITE_OK) {
 		fprintf(stderr, "library: prepare failed: %s\n", sqlite3_errmsg(db));
 		return false;
@@ -4068,6 +4102,20 @@ static void insert_track(const char *path, const char *filename, const song_meta
 	int group = 0;
 	index_character(title, character, sizeof(character), &group);
 
+	// The year, and the whole date when the tag has one of that year. A date
+	// written without separators was read as one long number.
+	int year = tags->year;
+	int released = 0;
+	tagdate_t date;
+	if (tagdate_parse(tags->date, &date)) {
+		if (year > 9999) {
+			year = date.year;
+		}
+		if (date.year == year && date.month > 0) {
+			released = date.year * 10000 + date.month * 100 + date.day;
+		}
+	}
+
 	sqlite3_reset(stmt_track);
 	sqlite3_clear_bindings(stmt_track);
 
@@ -4078,7 +4126,7 @@ static void insert_track(const char *path, const char *filename, const song_meta
 	sqlite3_bind_text(stmt_track, column++, tags->album, -1, SQLITE_TRANSIENT);	 // album
 	sqlite3_bind_text(stmt_track, column++, tags->artist, -1, SQLITE_TRANSIENT); // artist
 	sqlite3_bind_text(stmt_track, column++, tags->genre, -1, SQLITE_TRANSIENT);	 // genre
-	sqlite3_bind_int(stmt_track, column++, tags->year);							 // year
+	sqlite3_bind_int(stmt_track, column++, year);								 // year
 	sqlite3_bind_int(stmt_track, column++, tags->track_number);					 // dis_id: track number
 	sqlite3_bind_text(stmt_track, column++, character, -1, SQLITE_TRANSIENT);	 // character
 	sqlite3_bind_int64(stmt_track, column++, (sqlite3_int64)st->st_size);		 // size
@@ -4109,6 +4157,7 @@ static void insert_track(const char *path, const char *filename, const song_meta
 	album_key(album_artist, path, track_album_key, sizeof(track_album_key));
 	sqlite3_bind_text(stmt_track, column++, track_album_key, -1, SQLITE_TRANSIENT); // album_key
 	sqlite3_bind_int(stmt_track, column++, tags->is_explicit ? 1 : 0);			   // explicit
+	sqlite3_bind_int(stmt_track, column++, released);							   // released
 
 	if (sqlite3_step(stmt_track) != SQLITE_DONE) {
 		fprintf(stderr, "library: insert failed: %s\n", sqlite3_errmsg(db));
