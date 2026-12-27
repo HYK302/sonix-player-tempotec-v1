@@ -2817,7 +2817,7 @@ static void build_playback_page(gui_config_t *cfg) {
 		lv_obj_add_state(ab_loop_switch, LV_STATE_CHECKED);
 	}
 
-	// ReplayGain: off, corrected per track, corrected per album or corrected per track when shuffled.
+	// ReplayGain: off, corrected per track, corrected per album, or whichever of the two suits what is playing.
 	rg_card = settingsrow_toggle_pills(container, "musicsettings_replay_gain", rg_toggle_cb, &rg_switch, &rg_pills);
 	rg_track_pill = settingsrow_pill(rg_pills, "track", REPLAYGAIN_TRACK, rg_pick_cb);
 	rg_album_pill = settingsrow_pill(rg_pills, "albums", REPLAYGAIN_ALBUM, rg_pick_cb);

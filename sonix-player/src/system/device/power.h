@@ -147,9 +147,9 @@ void power_notify_activity(void);
 // asked.
 void power_set_double_tap_wake(bool enabled);
 
-// By the model table, or by the gesture node when the model is unknown. The V1
-// has no gesture mode; there the panel is kept powered behind a dark backlight
-// instead (tap_wake_held), which costs battery and ends when standby begins.
+// False on the R1: cst8xx_touch.ko puts the controller in deep sleep with its
+// interrupt disabled when the panel blanks, and has no gesture mode. By the
+// model table, or by the gesture node when the model is unknown.
 bool power_double_tap_wake_supported(void);
 
 // Whether that option is on. The input threads ask before treating a pair of

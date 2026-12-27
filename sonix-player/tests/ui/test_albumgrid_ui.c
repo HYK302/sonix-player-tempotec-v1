@@ -608,20 +608,34 @@ int main(void) {
 	lv_obj_t *top_lbl1 = find_label(medialist_screen, "Album 01");
 	assert(top_lbl1);
 	lv_obj_t *top_list = lv_obj_get_parent(lv_obj_get_parent(button_of(top_lbl1)));
-	// Scrolling wakes the A-Z strip on long lists.
+	// Scrolling alone does not bring the A-Z strip up.
 	lv_obj_scroll_to_y(top_list, m.pitch_y, LV_ANIM_OFF);
 	lv_obj_send_event(top_list, LV_EVENT_SCROLL, NULL);
 	lv_obj_update_layout(medialist_screen);
 	lv_obj_t *letter_o = find_label(medialist_screen, "O");
-	assert(letter_o && !lv_obj_is_hidden(lv_obj_get_parent(letter_o)));
-	lv_area_t oa;
-	lv_obj_get_coords(letter_o, &oa);
+	assert(letter_o && lv_obj_is_hidden(lv_obj_get_parent(letter_o)));
+	dump_snapshot(medialist_screen, "scrolled");
 
 	lv_indev_t *indev = lv_indev_create();
 	lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
 	lv_indev_set_read_cb(indev, read_pointer_cb);
 	ptr_x = 0; ptr_y = 0; ptr_state = LV_INDEV_STATE_RELEASED;
 	lv_indev_read(indev);
+
+	// A tap on the scrollbar does, and moves nothing.
+	int before = lv_obj_get_scroll_y(top_list);
+	ptr_x = 236;
+	ptr_y = 250;
+	ptr_state = LV_INDEV_STATE_PRESSED;
+	lv_indev_read(indev);
+	assert(!lv_obj_is_hidden(lv_obj_get_parent(letter_o)));
+	lv_tick_inc(30);
+	ptr_state = LV_INDEV_STATE_RELEASED;
+	lv_indev_read(indev);
+	lv_obj_update_layout(medialist_screen);
+	assert(lv_obj_get_scroll_y(top_list) == before);
+	lv_area_t oa;
+	lv_obj_get_coords(letter_o, &oa);
 
 	ptr_x = (oa.x1 + oa.x2) / 2;
 	ptr_y = (oa.y1 + oa.y2) / 2;
@@ -647,15 +661,23 @@ int main(void) {
 	lv_obj_send_event(top_list, LV_EVENT_SCROLL, NULL);
 	lv_obj_update_layout(medialist_screen);
 	lv_obj_t *year_label = find_label(medialist_screen, "90");
-	assert(year_label && !lv_obj_is_hidden(lv_obj_get_parent(year_label)));
+	assert(year_label && lv_obj_is_hidden(lv_obj_get_parent(year_label)));
+	// Pressed on the scrollbar and slid in one go: the strip comes up under the
+	// finger and the list follows it.
+	lv_tick_inc(1000);
+	ptr_x = 236;
+	ptr_y = 200;
+	ptr_state = LV_INDEV_STATE_PRESSED;
+	lv_indev_read(indev);
+	lv_obj_update_layout(medialist_screen);
+	assert(!lv_obj_is_hidden(lv_obj_get_parent(year_label)));
 	dump_snapshot(medialist_screen, "years");
 	lv_obj_get_coords(year_label, &oa);
 	lv_obj_t *last_label = find_label(medialist_screen, "19");
 	assert(last_label);
 	lv_area_t la;
 	lv_obj_get_coords(last_label, &la);
-	lv_tick_inc(1000);
-	ptr_x = (oa.x1 + oa.x2) / 2;
+	lv_tick_inc(30);
 	ptr_y = oa.y1 + ((la.y2 - oa.y1) * 19 + 29) / 60; // the middle of the 10th of 30
 	ptr_state = LV_INDEV_STATE_PRESSED;
 	lv_indev_read(indev);
@@ -666,6 +688,12 @@ int main(void) {
 	assert(find_label(medialist_screen, "1999"));
 	assert(lv_obj_get_scroll_y(top_list) == albumgrid_tile_y(18, &m));
 	dump_snapshot(medialist_screen, "year-jump");
+	// Left alone, it goes.
+	for (int i = 0; i < 20; i++) {
+		lv_tick_inc(100);
+		lv_timer_handler();
+	}
+	assert(lv_obj_is_hidden(lv_obj_get_parent(year_label)));
 
 	// Inside an album the rows carry track numbers, not covers.
 	fake_album_count = 4;

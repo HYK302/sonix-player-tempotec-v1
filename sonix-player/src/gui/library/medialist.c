@@ -135,7 +135,8 @@ lv_obj_t *medialist_albums_screen;
 #define INDEX_BAR_WIDTH 28
 #define INDEX_COMPACT_BAR_WIDTH 20	// 28 px is a ninth of a 240 px panel
 #define INDEX_BAR_PAD_V 4			// so the first and last letter are not flush
-#define INDEX_HIDE_MS 2500	// no scrolling and no touch for this long: it goes
+#define INDEX_HIDE_MS 1500	// no touch for this long: it goes
+#define INDEX_GRIP_WIDTH 14	// the scrollbar's edge of the screen, where a press calls the strip
 #define INDEX_HINT_MS 450	// the big letter outstays the finger by a moment
 #define INDEX_MIN_ROWS 30	// shorter lists are quicker to just scroll
 #define INDEX_ENGAGE_PX 6	// upward or downward movement that claims the press
@@ -260,6 +261,7 @@ typedef struct {
 	// top to bottom -- already turned round on a Z-A list -- and holds the row
 	// each letter jumps to.
 	lv_obj_t *index_bar;
+	lv_obj_t *index_grip; // unseen, over the scrollbar: a press on it brings the strip up
 	lv_obj_t *index_letters[INDEX_BUCKETS];
 	// How many of index_letters exist, and which bucket slot each one shows.
 	// index_shown == INDEX_BUCKETS is the uncollapsed strip, one per bucket.
@@ -2296,7 +2298,7 @@ static void index_show_bar(panel_t *p, bool shown) {
 	}
 }
 
-// The strip is wanted: it is scrolling, or a finger is on it. Called often, so
+// The strip is wanted: a finger is on it, or on the scrollbar. Called often, so
 // it only notes the moment; the timer takes it away again.
 static void index_flash(panel_t *p) {
 	if (!p->index_enabled) {
@@ -2357,7 +2359,7 @@ static void index_rebuild_years(panel_t *p) {
 
 // Rebuilds the letter -> row map from the model, and decides whether this list
 // gets a strip at all.
-static void index_rebuild(panel_t *p, bool enabled, bool descending) {
+static void index_rebuild_map(panel_t *p, bool enabled, bool descending) {
 	p->index_enabled = enabled && p->count >= INDEX_MIN_ROWS;
 	p->index_desc = descending;
 
@@ -2462,6 +2464,13 @@ static void index_rebuild(panel_t *p, bool enabled, bool descending) {
 		} else {
 			p->index_row[slot] = previous;
 		}
+	}
+}
+
+static void index_rebuild(panel_t *p, bool enabled, bool descending) {
+	index_rebuild_map(p, enabled, descending);
+	if (p->index_grip) {
+		lv_obj_set_hidden(p->index_grip, !p->index_enabled);
 	}
 }
 
@@ -2592,14 +2601,16 @@ static void index_bar_cb(lv_event_t *e) {
 	// The page took the gesture: the strip is out of it until the next press.
 	if (switcher_back_drag_active() || player_sheet_drag_active()) {
 		p->index_engaged = false;
+		index_show_bar(p, false);
 		return;
 	}
 
 	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
 		lv_indev_t *indev = lv_indev_active();
-		if (code == LV_EVENT_RELEASED && !p->index_engaged && indev) {
+		if (code == LV_EVENT_RELEASED && !p->index_engaged && indev && lv_event_get_current_target(e) == p->index_bar) {
 			// It never moved: a tap on a letter, which is the other way the
-			// strip is meant to be used. Acted on at the lift.
+			// strip is meant to be used. Acted on at the lift. A tap on the
+			// scrollbar only brings the strip up: there was no letter to aim at.
 			lv_point_t point;
 			lv_indev_get_point(indev, &point);
 			index_go_at(p, point);
@@ -2826,6 +2837,22 @@ static void index_build(panel_t *p, gui_config_t *cfg) {
 	switcher_attach_back_gesture(p->index_bar);
 	player_sheet_attach_drag(p->index_bar, true);
 
+	// The strip does not come up by itself: the scrollbar's edge of the page is
+	// watched, and a press there shows it and goes on as a press on the strip.
+	p->index_grip = lv_obj_create(p->screen);
+	lv_obj_remove_style_all(p->index_grip);
+	lv_obj_set_size(p->index_grip, INDEX_GRIP_WIDTH, bar_height);
+	lv_obj_align(p->index_grip, LV_ALIGN_TOP_RIGHT, 0, content_top + 4);
+	lv_obj_set_scrollable(p->index_grip, false);
+	lv_obj_set_clickable(p->index_grip, true);
+	lv_obj_set_hidden(p->index_grip, true);
+	lv_obj_add_event_cb(p->index_grip, index_bar_cb, LV_EVENT_PRESSED, p);
+	lv_obj_add_event_cb(p->index_grip, index_bar_cb, LV_EVENT_PRESSING, p);
+	lv_obj_add_event_cb(p->index_grip, index_bar_cb, LV_EVENT_RELEASED, p);
+	lv_obj_add_event_cb(p->index_grip, index_bar_cb, LV_EVENT_PRESS_LOST, p);
+	switcher_attach_back_gesture(p->index_grip);
+	player_sheet_attach_drag(p->index_grip, true);
+
 	p->index_shown = index_letters_that_fit(bar_height);
 	for (int i = 0; i < p->index_shown; i++) {
 		p->index_slot_of[i] = index_label_slot(i, p->index_shown);
@@ -2865,7 +2892,6 @@ static void index_build(panel_t *p, gui_config_t *cfg) {
 static void scroll_cb(lv_event_t *e) {
 	panel_t *p = lv_event_get_user_data(e);
 	p->saved_scroll = lv_obj_get_scroll_y(p->list);
-	index_flash(p);
 	window_update(p);
 }
 

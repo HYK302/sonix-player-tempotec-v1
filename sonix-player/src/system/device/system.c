@@ -2103,7 +2103,7 @@ static void *input_thread_func(void *arg) {
 				held_repeated = true;
 			}
 			// The wait may have ended for another deadline than the held key's.
-			if (!held_repeated && key_repeats_held(held, info->headset)) {
+			if (key_repeats_held(held, info->headset)) {
 				if ((int32_t)(now - next_repeat) < 0) {
 					continue;
 				}
@@ -2117,7 +2117,10 @@ static void *input_thread_func(void *arg) {
 					seeked = true;
 				}
 				held_repeated = true;
-				next_repeat = now + (seeking ? SEEK_REPEAT_MS : VOLUME_REPEAT_PERIOD_MS);
+				// The larger the step, the longer until the next: a held key
+				// moves the volume at one pace whichever step is chosen, and
+				// a 10% one does not reach the top before it can be let go.
+				next_repeat = now + (seeking ? SEEK_REPEAT_MS : VOLUME_REPEAT_PERIOD_MS * (uint32_t)volumestep_get());
 			} else if (held == KEY_POWER && !long_press_done &&
 					   (int32_t)(now - (held_since + POWER_LONG_PRESS_MS)) >= 0) {
 				long_press_done = true;
@@ -2187,12 +2190,7 @@ static void *input_thread_func(void *arg) {
 		}
 
 		if (ev.value == 1) {
-			// Any physical button counts as use. A touch on a dark screen does
-			// not: in a pocket those would put standby off for ever. The second
-			// tap of a wake counts through power_notify_power_button().
-			if (ev.code < 0x100 || power_screen_is_on()) {
-				power_notify_activity();
-			}
+			power_notify_activity(); // any physical button counts as use
 
 			// Volume + power: if a combination has fired -- now, or because the
 			// other key was already down -- this key belongs to it. The volume

@@ -192,7 +192,10 @@ static int compute_gain(const song_metadata_t *meta, bool *is_sc_out, bool *albu
 	}
 
 	if (mode == REPLAYGAIN_TRACK_WHEN_SHUFFLED) {
-		mode = is_playback_shuffled() ? REPLAYGAIN_TRACK : REPLAYGAIN_ALBUM;
+		// A record played in its own order keeps the differences between its
+		// tracks. Anything else -- a playlist, all the tracks, a shuffle -- puts
+		// tracks of different records side by side.
+		mode = is_playback_shuffled() || !playlist_is_album_queue() ? REPLAYGAIN_TRACK : REPLAYGAIN_ALBUM;
 	}
 	if (album_used_out) {
 		*album_used_out = (mode == REPLAYGAIN_ALBUM);

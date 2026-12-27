@@ -19,8 +19,9 @@
 // strictness: correcting each track of a record separately flattens a movement 
 // the producer meant to be quiet, so an album is corrected by one figure and a 
 // shuffle by each track's own.
-// 'Track when shuffled' uses track gain if shuffle mode is on, album gain 
-// otherwise.
+// 'Track when shuffled', which the settings call Auto, uses album gain while a
+// record is played in order, and track gain for a shuffle, a playlist or a list
+// of tracks.
 
 typedef enum {
 	REPLAYGAIN_OFF = 0,

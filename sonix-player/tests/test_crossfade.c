@@ -401,6 +401,34 @@ static void test_soundcheck_modes_and_mutual_exclusion(void) {
 	playlist_set_album("");
 }
 
+static void test_replaygain_auto(void) {
+	const char *tracks[] = {"/card/a1.opus", "/card/a2.opus", "/card/a3.opus"};
+	song_metadata_t meta;
+	memset(&meta, 0, sizeof(meta));
+	meta.has_track_gain = true;
+	meta.track_gain_db = -6.0206f; // 16384
+	meta.has_album_gain = true;
+	meta.album_gain_db = 0.0f; // 32768
+	replaygain_set_mode(REPLAYGAIN_TRACK_WHEN_SHUFFLED);
+
+	// A playlist, or all the tracks: per track, in order or not.
+	playlist_set_mode(PLAYBACK_MODE_NORMAL);
+	playlist_load_paths(tracks, 3, 0);
+	CHECK(abs(replaygain_compute_q15(&meta) - 16384) <= 8);
+
+	// A record in its own order: by album. Shuffled: per track again.
+	playlist_set_album("Discovery");
+	CHECK(replaygain_compute_q15(&meta) == 32768);
+	playlist_set_mode(PLAYBACK_MODE_SHUFFLE);
+	CHECK(abs(replaygain_compute_q15(&meta) - 16384) <= 8);
+
+	// The next queue is not that record any more.
+	playlist_set_mode(PLAYBACK_MODE_NORMAL);
+	playlist_load_paths(tracks, 3, 0);
+	CHECK(abs(replaygain_compute_q15(&meta) - 16384) <= 8);
+	replaygain_set_mode(REPLAYGAIN_OFF);
+}
+
 static void test_playlist_peek_crossfade_modes(void) {
 	const char *tracks[] = {"/card/t1.flac", "/card/t2.flac", "/card/t3.flac", "/card/t4.flac"};
 	char peek[128], adv[128];
@@ -458,6 +486,7 @@ int main(void) {
 	test_resampler_and_channel_map();
 	test_replaygain_q15();
 	test_soundcheck_modes_and_mutual_exclusion();
+	test_replaygain_auto();
 	test_playlist_peek_crossfade_modes();
 
 	unlink(cfg_path);
