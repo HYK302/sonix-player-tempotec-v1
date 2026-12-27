@@ -161,6 +161,7 @@ int main(void) {
 	// the page is clear; the surfaces are films, not solid fills
 	assert(style_bg_opa(&theme_style_screen) == LV_OPA_TRANSP);
 	assert(style_bg_opa(&theme_style_panel) == THEME_GLASS_PANEL_OPA);
+	assert(style_bg_opa(&theme_style_statusbar) == LV_OPA_TRANSP); // as clear as the page
 	assert(style_bg_opa(&theme_style_card) == THEME_GLASS_CARD_OPA);
 	assert(style_bg_opa(&theme_style_card_pressed) == THEME_GLASS_CARD_PRESSED_OPA);
 	assert(style_bg_opa(&theme_style_accent_bg) == THEME_GLASS_ACCENT_OPA);
@@ -283,6 +284,18 @@ int main(void) {
 	assert(style_bg_opa(&theme_style_panel) == LV_OPA_COVER);
 	assert(style_bg_opa(&theme_style_card) == LV_OPA_COVER);
 	assert(style_bg_opa(&theme_style_accent_bg) == LV_OPA_COVER);
+
+	// --- every flat theme's status bar is the colour of its page ------------
+	for (int kind = 0; kind < THEME_KIND_COUNT; kind++) {
+		theme_set_kind((theme_kind_t)kind);
+		if (theme_is_liquid_glass()) {
+			continue;
+		}
+		lv_style_value_t bar;
+		assert(lv_style_get_prop(&theme_style_statusbar, LV_STYLE_BG_COLOR, &bar) == LV_STYLE_RES_FOUND);
+		assert(lv_color_eq(bar.color, theme()->screen_bg));
+		assert(style_bg_opa(&theme_style_statusbar) == LV_OPA_COVER);
+	}
 
 	// --- the choice survives a restart --------------------------------------
 	theme_set_kind(THEME_KIND_LIQUID_GLASS);

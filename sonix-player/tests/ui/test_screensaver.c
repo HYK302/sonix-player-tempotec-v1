@@ -64,10 +64,12 @@ static void init_fonts(void) {
 	// which are what the strip is laid out with, are the device's anyway (see
 	// use_device_metrics).
 	if (bp_is_tempotec_v1()) {
+		font_ui_18 = lv_font_montserrat_14;
 		font_ui_22 = lv_font_montserrat_16;
 		font_ui_28 = lv_font_montserrat_20;
 		font_ui_72 = lv_font_montserrat_36;
 	} else {
+		font_ui_18 = lv_font_montserrat_16;
 		font_ui_22 = lv_font_montserrat_22;
 		font_ui_28 = lv_font_montserrat_28;
 		font_ui_72 = lv_font_montserrat_48;
@@ -94,6 +96,7 @@ static void use_device_metrics(void) {
 	set_line_box(&font_ui_28, bp_pick(25, 37), bp_pick(6, 8));  // 19 px on the V1
 	set_line_box(&font_ui_22, bp_pick(21, 29), bp_pick(5, 7));  // 16 px on the V1
 	set_line_box(&font_ui_72, bp_pick(48, 95), bp_pick(11, 21)); // 36 px on the V1
+	set_line_box(&font_ui_18, bp_pick(20, 24), bp_pick(5, 6));  // 15 px on the V1
 }
 
 void fonts_register_change(void (*cb)(void)) { (void)cb; }
@@ -118,7 +121,8 @@ void bootlogo_set(int choice, bool dark) {
 // Whether the custom boot picture has been made: theme.c asks before it will
 // answer "Custom". No copy is made in this test, so the answer is no.
 bool bootpic_present(void) { return false; }
-bool clock_is_set(void) { return true; }
+static bool clock_known = true;
+bool clock_is_set(void) { return clock_known; }
 void clock_format_hm(char *out, size_t out_size, int hour, int minute) {
 	(void)hour;
 	(void)minute;
@@ -328,8 +332,10 @@ static lv_obj_t *placeholder(void) { return lv_obj_get_child(cover_box(), 0); }
 static lv_obj_t *frame(void) { return lv_obj_get_child(cover_box(), 1); }
 static lv_obj_t *picture(void) { return lv_obj_get_child(frame(), 0); }
 static lv_obj_t *info_strip(void) { return lv_obj_get_child(saver_obj(), 1); }
-// The strip's three lines, in the order init() makes them: title, artist, time.
-static lv_obj_t *strip_label(int index) { return lv_obj_get_child(info_strip(), index); }
+// The strip's four lines, in the order init() makes them: title, artist, time,
+// date. Behind them is the blurred cover that is too short for the strip.
+static lv_obj_t *strip_blur(void) { return lv_obj_get_child(info_strip(), 0); }
+static lv_obj_t *strip_label(int index) { return lv_obj_get_child(info_strip(), 1 + index); }
 // The swipe-up sign at the foot of the screen: the saver's last child, hung
 // over the strip's lower edge.
 static lv_obj_t *chevron_btn(void) { return lv_obj_get_child(saver_obj(), 3); }
@@ -511,7 +517,7 @@ static void check_frame(int w, int h) {
 	assert(s.y1 == screen_h - strip_h && lv_area_get_height(&s) == strip_h);
 	assert(abs((f.x1 + f.x2) - (screen_w - 1)) <= 1);
 	assert(abs((f.y1 + f.y2) - (box.y1 + box.y2)) <= 1);
-	int side_margin = bp_pick(16, 40), vert_margin = bp_pick(14, 32);
+	int side_margin = bp_pick(16, 40), vert_margin = bp_pick(7, 32);
 	assert(f.x1 >= side_margin && f.x2 <= screen_w - 1 - side_margin);
 	assert(f.y1 >= vert_margin && f.y2 <= s.y1 - 1 - vert_margin);
 	assert(lv_obj_get_style_radius(frame(), 0) == radius);
@@ -590,9 +596,9 @@ static bool pixel_lit(const lv_draw_buf_t *shot, int x, int y) {
 	return (r * 255 / 31 + g * 255 / 63 + b * 255 / 31) / 3 > 40;
 }
 
-// The clock against the swipe-up sign. The clock is the strip's last line, the
+// The date against the swipe-up sign. The date is the strip's last line, the
 // sign hangs over the strip's foot, and the room between the two is whatever
-// descent the face leaves under the digits -- so they come closest on the
+// descent the face leaves under the letters -- so they come closest on the
 // device's own line boxes (see use_device_metrics), which is the pair the test
 // checks. Measured on the rendered pixels, above the sign's own first inked
 // row, which is where a collision would show.
@@ -607,7 +613,7 @@ static void check_clock_clearance(void) {
 	int sign_top = (int)icon_area.y1 + icon_first_ink_row(icon);
 
 	// Nothing but the words on the strip: what the scan below finds is the
-	// clock's own ink and no picture's.
+	// date's own ink and no picture's.
 	assert(lv_obj_get_style_bg_image_src(info_strip(), 0) == NULL);
 
 	lv_draw_buf_t *shot = lv_snapshot_take(saver_obj(), LV_COLOR_FORMAT_RGB565);
@@ -626,6 +632,73 @@ static void check_clock_clearance(void) {
 	assert(clock_bottom > 0);
 	int gap = sign_top - clock_bottom - 1; // rows of air between the two
 	assert(gap >= CLOCK_CLEARANCE_PX);
+}
+
+// Today's date under the clock, small and clear of the digits, with everything
+// inside the strip in every language. Nothing while the clock is not set.
+static void check_date(void) {
+	lv_obj_t *clock = strip_label(2), *date = strip_label(3);
+	time_t now = time(NULL);
+	struct tm local;
+	localtime_r(&now, &local);
+	const char *shown = lv_label_get_text(date);
+	static const char *const DAYS[] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+	char day[8];
+	snprintf(day, sizeof(day), " %d", local.tm_mday);
+	assert(strncmp(shown, DAYS[local.tm_wday], 3) == 0);
+	assert(strcmp(shown + strlen(shown) - strlen(day), day) == 0);
+
+	lv_obj_update_layout(saver_obj());
+	lv_area_t strip, title, c, d;
+	lv_obj_get_coords(info_strip(), &strip);
+	lv_obj_get_coords(strip_label(0), &title);
+	lv_obj_get_coords(clock, &c);
+	lv_obj_get_coords(date, &d);
+	const lv_font_t *big = lv_obj_get_style_text_font(clock, 0), *small = lv_obj_get_style_text_font(date, 0);
+	int digits_end = c.y2 - big->base_line;
+	int caps_start = d.y2 - small->base_line - lv_font_get_line_height(small) * 11 / 20;
+	assert(caps_start - digits_end >= 3 && caps_start - digits_end <= bp_pick(12, 20));
+	assert(title.y1 >= strip.y1);
+	assert(d.x1 > strip.x1 && d.x2 < strip.x2 && abs((d.x1 + d.x2) - (screen_w - 1)) <= 1);
+
+	clock_known = false;
+	tick();
+	assert(strcmp(lv_label_get_text(clock), "--:--") == 0 && lv_label_get_text(date)[0] == '\0');
+	clock_known = true;
+	tick();
+	assert(strncmp(lv_label_get_text(date), DAYS[local.tm_wday], 3) == 0);
+}
+
+// Nothing playing and no picture: black from edge to edge in every theme, with
+// no note. The note is for music that plays without a picture.
+static void check_nothing_playing(void) {
+	assert(state.status != AUDIO_STATUS_PLAYING && lv_image_get_src(picture()) == NULL);
+	for (int kind = 0; kind < THEME_KIND_COUNT; kind++) {
+		theme_set_kind((theme_kind_t)kind);
+		assert(lv_obj_is_hidden(placeholder()));
+		assert(lv_obj_get_style_bg_opa(info_strip(), 0) == LV_OPA_TRANSP);
+		lv_obj_update_layout(saver_obj());
+		lv_draw_buf_t *shot = lv_snapshot_take(saver_obj(), LV_COLOR_FORMAT_RGB565);
+		assert(shot);
+		for (int y = 0; y < screen_h - strip_h; y++) {
+			const uint16_t *row = (const uint16_t *)(shot->data + y * shot->header.stride);
+			for (int x = 0; x < screen_w; x++) {
+				assert(row[x] == 0);
+			}
+		}
+		lv_draw_buf_destroy(shot);
+		char name[32];
+		snprintf(name, sizeof(name), "nothing-theme%d", kind);
+		dump_snapshot(name);
+	}
+	theme_set_kind(THEME_KIND_DARK);
+	state.status = AUDIO_STATUS_PLAYING;
+	tick();
+	assert(!lv_obj_is_hidden(placeholder()));
+	state.status = AUDIO_STATUS_PAUSED;
+	tick();
+	assert(lv_obj_is_hidden(placeholder()));
+	state.status = AUDIO_STATUS_PLAYING; // the track changes below happen with music on
 }
 
 static void check_nothing_held(void) {
@@ -848,14 +921,14 @@ int main(int argc, char **argv) {
 
 	screen_w = bp_screen_w();
 	screen_h = bp_screen_h();
-	strip_h = bp_pick(132, 250);
+	strip_h = bp_pick(146, 250);
 	radius = bp_pick(14, 18);
 	int side_w = screen_w - 2 * bp_pick(16, 40);
-	int side_h = screen_h - strip_h - 2 * bp_pick(14, 32);
+	int side_h = screen_h - strip_h - 2 * bp_pick(7, 32);
 	frame_side = (side_w < side_h ? side_w : side_h) & ~1;
 	if (bp_is_tempotec_v1()) {
 		// The V1: about the size the player draws its own sleeve, with 40 px
-		// either side and 14 above and below.
+		// either side and 7 above and below.
 		assert(screen_w == 240 && screen_h == 320 && frame_side == 160);
 	} else {
 		assert(frame_side == 400);
@@ -891,9 +964,9 @@ int main(int argc, char **argv) {
 	assert(lv_obj_check_type(placeholder(), &lv_image_class));
 	assert(lv_obj_check_type(picture(), &lv_image_class));
 
-	/* The clock against the swipe-up sign, before there is any artwork: with
+	/* The date against the swipe-up sign, before there is any artwork: with
 	 * nothing behind them the strip is flat black, so the lowest inked row
-	 * above the sign is the clock's own. The faces carry MiSans's line boxes
+	 * above the sign is the date's own. The faces carry MiSans's line boxes
 	 * here, which is what the strip is laid out with on the device. */
 	cover_free(&player_cover);
 	cover_free(&player_backdrop);
@@ -901,7 +974,9 @@ int main(int argc, char **argv) {
 	wake();
 	assert(lv_image_get_src(picture()) == NULL);
 	check_clock_clearance();
+	check_date();
 	dump_snapshot("clock-clearance");
+	check_nothing_playing();
 	hide_now();
 	check_nothing_held();
 	player_lands_art(sleeve, sleeve, 1); // the sleeve the rest of the run uses
@@ -951,11 +1026,11 @@ int main(int argc, char **argv) {
 	check_one_to_one(held);
 	check_page();
 	if (bp_is_tempotec_v1()) {
-		// The numbers the panel actually shows: 40 px either side, 14 above
-		// and below, the strip's 132 px under it.
+		// The numbers the panel actually shows: 40 px either side, 7 above
+		// and below, the strip's 146 px under it.
 		lv_area_t f;
 		lv_obj_get_coords(frame(), &f);
-		assert(f.x1 == 40 && f.y1 == 14 && f.x2 == 199 && f.y2 == 173);
+		assert(f.x1 == 40 && f.y1 == 7 && f.x2 == 199 && f.y2 == 166);
 	}
 
 	// Every theme: same frame, same pixels, the page each one asks for -- and
@@ -1041,6 +1116,28 @@ int main(int argc, char **argv) {
 	held = shown_picture();
 	check_frame(frame_side, frame_side);
 	check_one_to_one(held);
+
+	/* A blurred band shorter than the strip is stretched to it, and let go of
+	 * before the player frees it. */
+	screensaver_set_style(SCREENSAVER_STYLE_FILL);
+	cover_free(&player_backdrop);
+	make_picture(&player_backdrop, screen_w, bp_pick(117, 200), 3);
+	theme_set_kind(THEME_KIND_LIGHT);
+	assert(lv_obj_get_style_bg_image_src(info_strip(), 0) == NULL);
+	assert(lv_image_get_src(strip_blur()) == &player_backdrop.dsc && !lv_obj_is_hidden(strip_blur()));
+	lv_obj_update_layout(saver_obj());
+	assert(lv_obj_get_height(info_strip()) == strip_h);
+	lv_area_t blur_at, strip_at;
+	lv_obj_get_coords(strip_blur(), &blur_at);
+	lv_obj_get_coords(info_strip(), &strip_at);
+	assert(blur_at.x1 == strip_at.x1 && blur_at.x2 == strip_at.x2);
+	assert(blur_at.y1 < strip_at.y1 && blur_at.y2 > strip_at.y2);
+	dump_snapshot("fill-short-band");
+	theme_set_kind(THEME_KIND_DARK);
+	player_change_track("/mnt/sd/Music/Amnesiac/06 Knives Out.flac", "Knives Out");
+	assert(lv_image_get_src(strip_blur()) == NULL);
+	screensaver_set_style(SCREENSAVER_STYLE_FRAMED);
+	frame_job.requests = 6;
 
 	/* Back to Fill while it is up, with a decode in flight: the copy and the
 	 * request go, and the old arrangement returns in every theme. */
@@ -1129,9 +1226,7 @@ int main(int argc, char **argv) {
 	assert(lv_obj_is_hidden(cover_box()));
 	assert(!lv_obj_is_hidden(info_strip()));
 	lv_obj_t *rail = lv_obj_get_child(spectrum, 0);
-	lv_obj_t *idle_note = lv_obj_get_child(spectrum, 1 + VISUALIZER_BANDS * 24); // last before the LED grid
 	assert(!lv_obj_is_hidden(rail));
-	assert(lv_obj_is_hidden(idle_note));
 	// All bars and the rail follow both built-in palettes and a chosen accent,
 	// including changes while the screensaver is already visible.
 	for (int kind = 0; kind < THEME_KIND_COUNT; kind++) {
@@ -1167,27 +1262,22 @@ int main(int argc, char **argv) {
 	int falling_height = spectrum_bar_height(spectrum, 4);
 	assert(falling_height > 0 && falling_height < rising_height);
 
-	/* Nothing playing: the rail goes and a note in the accent takes its
-	 * place in the field, and the rail comes back when the music does. */
+	/* Nothing playing: the rail goes and the field is black, and the rail
+	 * comes back when the music does. */
 	state.status = AUDIO_STATUS_STOPPED;
 	pump(100);
-	dump_snapshot("idle-note"); // the accent note where the rail was
+	dump_snapshot("idle");
 	assert(lv_obj_is_hidden(rail));
-	assert(!lv_obj_is_hidden(idle_note));
-	assert(lv_color_eq(lv_obj_get_style_image_recolor(idle_note, 0), theme()->accent));
-	assert(lv_image_get_src(idle_note) == &icon_music_note);
+	assert(spectrum_bar_height(spectrum, 4) == 0);
 	state.status = AUDIO_STATUS_PLAYING;
 	pump(100);
 	assert(!lv_obj_is_hidden(rail));
-	assert(lv_obj_is_hidden(idle_note));
 	state.status = AUDIO_STATUS_PAUSED; // paused is not playing either
 	pump(100);
 	assert(lv_obj_is_hidden(rail));
-	assert(!lv_obj_is_hidden(idle_note));
 	state.status = AUDIO_STATUS_PLAYING;
 	pump(100);
 	assert(!lv_obj_is_hidden(rail));
-	assert(lv_obj_is_hidden(idle_note));
 
 	/* The whole scale, not just one tone: equal energy at every band centre
 	 * lights every bar -- the bass end included, which used to rest empty
@@ -1210,7 +1300,7 @@ int main(int argc, char **argv) {
 	 * lit palette over their dark-red ghosts, a glow behind every lit
 	 * stack, caps over the peaks -- and every bar answers music at its own
 	 * centre, bass end included. */
-	assert((int)lv_obj_get_child_count(spectrum) == 2 + VISUALIZER_BANDS * 24); // rail, bars, idle note; no grid until LED is wanted
+	assert((int)lv_obj_get_child_count(spectrum) == 1 + VISUALIZER_BANDS * 24); // rail, bars; no grid until LED is wanted
 	screensaver_set_visualizer_style(SCREENSAVER_VIZ_STYLE_LED);
 	assert(screensaver_visualizer_style() == SCREENSAVER_VIZ_STYLE_LED);
 	assert(config_init(config) &&
@@ -1222,7 +1312,7 @@ int main(int argc, char **argv) {
 	// Neon's grid is untouched underneath: the rail, then its eight bars,
 	// then the one layer the analyzer's whole grid lives in.
 	assert(lv_color_eq(lv_obj_get_style_bg_color(lv_obj_get_child(spectrum, 0), 0), theme()->accent));
-	assert((int)lv_obj_get_child_count(spectrum) == 2 + VISUALIZER_BANDS * 24 + 1); // rail, bars, idle note, then the LED grid
+	assert((int)lv_obj_get_child_count(spectrum) == 1 + VISUALIZER_BANDS * 24 + 1); // rail, bars, then the LED grid
 	lv_obj_t *layer = led_layer_of(spectrum);
 	assert(!lv_obj_is_hidden(layer));
 	assert((int)lv_obj_get_child_count(layer) ==
@@ -1372,7 +1462,7 @@ int main(int argc, char **argv) {
 
 	state.status = AUDIO_STATUS_PAUSED;
 	pump(50);
-	assert(lv_image_get_src(filaments) == NULL && !lv_obj_is_hidden(idle_note));
+	assert(lv_image_get_src(filaments) == NULL && lv_obj_is_hidden(rail));
 	state.status = AUDIO_STATUS_PLAYING;
 	screensaver_set_visualizer_fullscreen(false);
 	pump(50);
@@ -1411,7 +1501,7 @@ int main(int argc, char **argv) {
 	lv_draw_buf_destroy(ridge_shot);
 	dump_snapshot("pulse-lines-full-screen");
 
-	// The style switch and the idle note both drop the ridges' image.
+	// The style switch and the music stopping both drop the ridges' image.
 	screensaver_set_visualizer_style(SCREENSAVER_VIZ_STYLE_NEON);
 	assert(lv_image_get_src(pulse) == NULL);
 	screensaver_set_visualizer_style(SCREENSAVER_VIZ_STYLE_PULSE_LINES);
@@ -1419,7 +1509,7 @@ int main(int argc, char **argv) {
 	assert(lv_image_get_src(pulse));
 	state.status = AUDIO_STATUS_PAUSED;
 	pump(50);
-	assert(lv_image_get_src(pulse) == NULL && !lv_obj_is_hidden(idle_note));
+	assert(lv_image_get_src(pulse) == NULL && lv_obj_is_hidden(rail));
 	state.status = AUDIO_STATUS_PLAYING;
 	screensaver_set_visualizer_fullscreen(false);
 	pump(50);
@@ -1508,7 +1598,6 @@ int main(int argc, char **argv) {
 	dump_snapshot("tape-deck");
 	state.status = AUDIO_STATUS_PAUSED;
 	pump(50);
-	assert(!lv_obj_is_hidden(idle_note));
 	state.status = AUDIO_STATUS_PLAYING;
 	pump(50);
 	// Leave iTunes selected for the sections below, as the filaments block did.
@@ -1552,9 +1641,9 @@ int main(int argc, char **argv) {
 	pump(1010); // the clock tick sees the pause
 	assert(lv_obj_is_hidden(spectrum) && !lv_obj_is_hidden(cover_box()));
 	// No folder picture ever lands here (the stubbed folder is empty), so the
-	// paused screen shows the placeholder note where the picture goes.
+	// paused screen is black, with no note.
 	assert(lv_obj_is_hidden(picture()));
-	assert(!lv_obj_is_hidden(placeholder()));
+	assert(lv_obj_is_hidden(placeholder()));
 	state.status = AUDIO_STATUS_PLAYING;
 	pump(1010);
 	assert(!lv_obj_is_hidden(spectrum) && lv_obj_is_hidden(cover_box()));

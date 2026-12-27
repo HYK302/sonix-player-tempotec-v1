@@ -10,6 +10,7 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/time/datetext.h"
 #include "src/gui/time/time_icon.h"
 #include "src/gui/video/videoplayer_ui.h"
 #include "src/system/audio/alarmsound.h"
@@ -276,8 +277,6 @@ static lv_obj_t *day_pills[7];
 static int edit_index; // -1: a new one
 static alarmclock_alarm_t edit;
 
-static const char *const DAY_NAMES[7] = {"time_mon", "time_tue", "time_wed", "time_thu", "time_fri", "time_sat", "time_sun"};
-
 static void days_text(unsigned days, char *out, size_t size) {
 	const char *whole = days == 0					   ? "time_once"
 						: days == ALARMCLOCK_EVERY_DAY ? "time_every_day"
@@ -292,14 +291,12 @@ static void days_text(unsigned days, char *out, size_t size) {
 	out[0] = '\0';
 	for (int i = 0; i < 7; i++) {
 		if (days >> i & 1 && used < size) {
-			used += (size_t)snprintf(out + used, size - used, "%s%s", used ? " " : "", tr(DAY_NAMES[i]));
+			used += (size_t)snprintf(out + used, size - used, "%s%s", used ? " " : "", tr(DATETEXT_DAYS[i]));
 		}
 	}
 }
 
-// "Sun, Dec 27 · 14:05", in the order the language writes it: {w} is the day of
-// the week, {d} the day, {n} the month's number, {m} its name, {b} the first
-// three letters of that.
+// "Sun, Dec 27 · 14:05"
 static void today_paint(void) {
 	struct tm now;
 	bool known = alarmclock_now(&now);
@@ -307,35 +304,9 @@ static void today_paint(void) {
 	if (!known) {
 		return;
 	}
-	const char *month = tr("timeset_month_names");
-	for (int i = 0; i < now.tm_mon && strchr(month, '\n'); i++) {
-		month = strchr(month, '\n') + 1;
-	}
-	int month_len = (int)strcspn(month, "\n");
-
 	char text[128];
-	size_t used = 0;
-	for (const char *p = tr("time_date_format"); *p && used < sizeof(text) - 1;) {
-		char *out = text + used;
-		size_t room = sizeof(text) - used;
-		int wrote = 1;
-		if (p[0] == '{' && p[1] && p[2] == '}') {
-			switch (p[1]) {
-			case 'w': wrote = snprintf(out, room, "%s", tr(DAY_NAMES[(now.tm_wday + 6) % 7])); break;
-			case 'd': wrote = snprintf(out, room, "%d", now.tm_mday); break;
-			case 'n': wrote = snprintf(out, room, "%02d", now.tm_mon + 1); break;
-			case 'm': wrote = snprintf(out, room, "%.*s", month_len, month); break;
-			case 'b': wrote = snprintf(out, room, "%.*s", LV_MIN(month_len, 3), month); break;
-			default: wrote = 0; break;
-			}
-			p += 3;
-		} else {
-			*out = *p++;
-		}
-		used = LV_MIN(used + (size_t)wrote, sizeof(text) - 1);
-	}
-	text[used] = '\0';
-
+	datetext_format(&now, text, sizeof(text));
+	size_t used = strlen(text);
 	char hm[16];
 	clock_format_hm(hm, sizeof(hm), now.tm_hour, now.tm_min);
 	snprintf(text + used, sizeof(text) - used, " · %s", hm);
@@ -384,7 +355,7 @@ static void edit_paint_days(void) {
 	days_text(edit.days, text, sizeof(text));
 	lv_label_set_text(edit_days, text);
 	for (int i = 0; i < 7; i++) {
-		button_text(day_pills[i], DAY_NAMES[i]);
+		button_text(day_pills[i], DATETEXT_DAYS[i]);
 		settingsrow_pill_active(day_pills[i], edit.days >> i & 1);
 	}
 }
@@ -518,7 +489,7 @@ static void edit_build(gui_config_t *cfg) {
 	lv_obj_add_style(edit_days, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(edit_days, &font_ui_18, 0);
 	for (int i = 0; i < 7; i++) {
-		day_pills[i] = settingsrow_pill(pills, DAY_NAMES[i], i, day_cb);
+		day_pills[i] = settingsrow_pill(pills, DATETEXT_DAYS[i], i, day_cb);
 	}
 
 	lv_obj_t *row = plain_box(page, LV_FLEX_FLOW_ROW);

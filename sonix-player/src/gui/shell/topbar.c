@@ -1536,8 +1536,13 @@ void topbar_set_player_ground(bool enabled, lv_color_t color) {
 	if (!top_bar) return;
 	player_ground_enabled = enabled;
 	player_ground_dark = enabled && ((color.red * 299 + color.green * 587 + color.blue * 114) / 1000) < 128;
-	if (enabled) lv_obj_set_style_bg_color(top_bar, color, 0);
-	else lv_obj_remove_local_style_prop(top_bar, LV_STYLE_BG_COLOR, 0);
+	if (enabled) {
+		lv_obj_set_style_bg_color(top_bar, color, 0);
+		lv_obj_set_style_bg_opa(top_bar, LV_OPA_COVER, 0); // the bar itself is clear under Liquid Glass
+	} else {
+		lv_obj_remove_local_style_prop(top_bar, LV_STYLE_BG_COLOR, 0);
+		lv_obj_remove_local_style_prop(top_bar, LV_STYLE_BG_OPA, 0);
+	}
 	topbar_apply_player_ink();
 }
 

@@ -537,14 +537,11 @@ static void apply_palette(void) {
 	lv_style_set_bg_color(&theme_style_panel, active->panel);
 	lv_style_set_bg_opa(&theme_style_panel, glass ? THEME_GLASS_PANEL_OPA : LV_OPA_COVER);
 
-	// Light's panel is white and its page is grey, which leaves the status bar
-	// standing out as a white strip. There it takes the page's colour; every
-	// other theme leaves this empty and shows theme_style_panel underneath.
-	if (selected_kind == THEME_KIND_LIGHT) {
-		lv_style_set_bg_color(&theme_style_statusbar, active->screen_bg);
-	} else {
-		lv_style_remove_prop(&theme_style_statusbar, LV_STYLE_BG_COLOR);
-	}
+	// The status bar takes the page's colour in every theme, so it does not
+	// stand out as a strip over it. Liquid Glass has no page colour: the bar is
+	// as clear as the page, and the wallpaper behind both is what shows.
+	lv_style_set_bg_color(&theme_style_statusbar, active->screen_bg);
+	lv_style_set_bg_opa(&theme_style_statusbar, glass ? LV_OPA_TRANSP : LV_OPA_COVER);
 
 	lv_style_set_bg_color(&theme_style_card, active->surface);
 	lv_style_set_text_color(&theme_style_card, active->text_primary);

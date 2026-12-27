@@ -1254,6 +1254,7 @@ TIDALPLADD_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(TIDALPLADD_SRC)) \
             $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
 
 SAVER_SRC = $(ROOT)/tests/ui/test_screensaver.c $(ROOT)/src/gui/settings/screensaver.c $(ROOT)/src/system/audio/visualizer.c \
+            $(ROOT)/src/gui/time/datetext.c \
             $(ROOT)/src/gui/settings/screensaver_filaments.c \
             $(ROOT)/src/gui/settings/screensaver_pulse.c \
             $(ROOT)/src/gui/settings/screensaver_tapedeck.c \
@@ -1401,6 +1402,7 @@ $(BUILD)/test_alarmclock: test_alarmclock.c $(ROOT)/src/system/device/alarmclock
 		-DLV_CONF_PATH='"$(abspath ui/lv_conf.h)"' -o $@ test_alarmclock.c $(LDFLAGS) $(LDLIBS)
 
 TIMEPAGE_UI_SRC = $(ROOT)/tests/ui/test_timepage.c $(ROOT)/src/gui/time/timepage.c \
+                  $(ROOT)/src/gui/time/datetext.c \
                   $(ROOT)/src/gui/time/time_icon.c $(ROOT)/src/gui/shell/gridpage.c \
                   $(ROOT)/src/gui/shell/glassicons.c $(ROOT)/src/gui/pet/peticon.c \
                   $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \

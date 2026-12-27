@@ -16,6 +16,7 @@
 #include "src/system/streaming/podcast.h"
 #include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/time/datetext.h"
 #include "src/system/device/clock.h"
 #include "src/system/audio/visualizer.h"
 #include "src/system/core/config.h"
@@ -33,13 +34,14 @@
 
 static lv_obj_t *saver;		 // the whole thing, full screen on the top layer
 static lv_obj_t *cover_img;	 // the artwork: above the strip, or the whole panel under a field
-static lv_obj_t *cover_placeholder; // the note, for a track that has none
+static lv_obj_t *cover_placeholder; // the note, for a track playing without one
 static lv_obj_t *info_strip; // metadata over blur, or a translucent panel in the V1 palettes
 static lv_obj_t *cover_box;	 // the artwork's area: everything above the strip, or the screen
 static lv_obj_t *frame_box;	 // what cover_img sits in: all of cover_box, or the Framed sleeve
 static lv_obj_t *title_label;
 static lv_obj_t *artist_label;
-static lv_obj_t *clock_label;
+static lv_obj_t *clock_label, *date_label;
+static lv_obj_t *strip_blur; // the blurred cover, when it is shorter than the strip
 static lv_obj_t *chevron_btn, *chevron_icon;
 static lv_timer_t *clock_timer;
 
@@ -50,8 +52,7 @@ static unsigned viz_layers;
 static int spectrum_h;
 static lv_obj_t *spectrum, *spectrum_segments[VISUALIZER_BANDS][24];
 static lv_obj_t *spectrum_rail; // the baseline the Neon bars rise from
-static lv_obj_t *idle_note;		// the note shown in the field when nothing plays
-static bool spectrum_idle;		// whether the spectrum is showing that note
+static bool spectrum_idle;		// nothing plays, and the field is plain black
 static lv_timer_t *spectrum_timer;
 // Fixed-point bar heights, and the last rendered segment count.
 static int spectrum_level[VISUALIZER_BANDS], spectrum_height[VISUALIZER_BANDS];
@@ -91,7 +92,7 @@ static int strip_h;
 // is built to order rather than borrowed, so there is nothing to measure. The
 // two V1 palettes use this same stable height for the metadata field they lay
 // over the sleeve rather than under it.
-#define DEFAULT_STRIP_H bp_pick(132, 250)
+#define DEFAULT_STRIP_H bp_pick(146, 250)
 
 // How much of the sleeve still shows through that field, per palette. Amber's
 // cream and amber type is bright enough to read through half; Tokyo Night's
@@ -99,27 +100,23 @@ static int strip_h;
 #define AMBER_STRIP_OPA LV_OPA_50
 #define TOKYO_STRIP_OPA LV_OPA_60
 
-// How far the clock is lifted out of its line in the strip. It is the strip's
-// last line and the swipe-up sign hangs over the strip's foot, and the room
-// between the two is whatever descent the face leaves under the digits -- a
-// quantity that depends on the face, and on the Text size, which moves the
-// centred strip above the clock as well. With MiSans at the V1's sizes the two
-// come within a pixel or two of touching, and a face with a shallower descent
-// runs the sign through the figures. A lift, rather than a change of the
-// strip's padding: it moves the clock and nothing else, so the title and the
-// artist keep the places they were tuned for, and the clock gains its air
-// under every face.
-#define CLOCK_LIFT bp_pick(6, 10)
+// The strip's last two lines, the clock and the date under it. The swipe-up
+// sign hangs over the strip's foot, so the lines are laid from the bottom with
+// room for the sign under the date: a larger Text size then grows the strip's
+// words upwards, away from the sign. The clock's face leaves a descent under
+// its digits that no digit uses, and the date is drawn up into that.
+#define DATE_CLEAR_SIGN bp_pick(22, 34)
+#define DATE_RISE bp_pick(9, 19)
 
 // The Framed style's sleeve. It keeps at least this much of the panel free on
 // either side, and above and below itself inside the area over the strip; its
 // side is the largest square both allow. That is worked out once, from the
 // panel and the strip's default height, so it is the same at every wake and
 // one decode serves every frame drawn from it: 160 px on the V1, with 40 px
-// either side and 14 above and below -- the size the player draws its own
+// either side and 7 above and below -- the size the player draws its own
 // sleeve at, near enough -- and 400 px on the 480-wide panels.
 #define FRAME_MARGIN_SIDE bp_pick(16, 40)
-#define FRAME_MARGIN_VERT bp_pick(14, 32)
+#define FRAME_MARGIN_VERT bp_pick(7, 32)
 // The player's own sleeve radius: framed, the artwork is recognisably the
 // sleeve the player shows rather than a different picture.
 #define FRAME_RADIUS bp_pick(14, 18)
@@ -153,7 +150,7 @@ static bool viz_available(void) {
 	return visualizer_selected && (source == SCREENSAVER_SOURCE_ALBUM || source == SCREENSAVER_SOURCE_AUTO);
 }
 // Whether the spectrum is the layer on screen right now. Album shows it
-// whenever it is available, idle note and all; Auto only while music plays,
+// whenever it is available, black while nothing plays; Auto only while music plays,
 // and a folder picture otherwise.
 static bool spectrum_now(void) {
 	if (!viz_available()) {
@@ -553,6 +550,7 @@ static void refresh_clock(void) {
 	}
 	if (!clock_is_set()) {
 		lv_label_set_text(clock_label, "--:--");
+		lv_label_set_text(date_label, "");
 		return;
 	}
 	time_t now = time(NULL);
@@ -561,6 +559,11 @@ static void refresh_clock(void) {
 	char text[16];
 	clock_format_hm(text, sizeof(text), local.tm_hour, local.tm_min);
 	lv_label_set_text(clock_label, text);
+	char date[96];
+	datetext_format(&local, date, sizeof(date));
+	if (strcmp(lv_label_get_text(date_label), date) != 0) {
+		lv_label_set_text(date_label, date);
+	}
 }
 
 // What refresh_content() last drew, so the tick below can tell an idle moment
@@ -568,7 +571,8 @@ static void refresh_clock(void) {
 static char shown_file[512];
 static const void *shown_cover;
 // Whether music was playing when refresh_content() last drew. Auto swaps its
-// layer on this, so the tick watches it as well as the track.
+// layer on this and the note is only shown with it, so the tick watches it as
+// well as the track.
 static bool shown_playing;
 
 static void spectrum_sync(void) {
@@ -617,6 +621,12 @@ static void clock_timer_cb(lv_timer_t *timer) {
 
 	if (fullscreen_now()) return;
 
+	// The note belongs to music that is playing, so it comes and goes with it.
+	if (!spectrum_now() && playing != shown_playing) {
+		refresh_content();
+		return;
+	}
+
 	const void *cover = player_cover_image();
 
 	const char *now = state.live ? state.metadata.title : state.current_file;
@@ -637,6 +647,7 @@ static void promote_next(void) {
 		return;
 	}
 	lv_image_set_src(cover_img, NULL);
+	lv_image_set_src(strip_blur, NULL);
 	lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
 	cover_free(&image_pic);
 	cover_free(&image_strip);
@@ -655,7 +666,21 @@ static void promote_next(void) {
 // blue-black panel. Either keeps the palette's ink legible over every sleeve while still
 // letting the cover show through behind it. The other themes keep the blurred
 // copy, or plain black when there is no artwork to blur.
+//
+// Some of the player's arrangements blur a band shorter than the words here
+// need. That one is stretched to the strip, which a blur does not show; one
+// that is tall enough is the strip's own background, drawn as it is.
 static void set_info_strip_backdrop(const lv_image_dsc_t *backdrop) {
+	bool stretch = backdrop && !framed_now() && !metadata_over_art() && (int)backdrop->header.h < strip_h;
+	lv_image_set_src(strip_blur, stretch ? backdrop : NULL);
+	lv_obj_set_hidden(strip_blur, !stretch);
+	if (stretch) {
+		lv_obj_set_size(strip_blur, screen_w, strip_h + 2); // a row over at either end, for the scale rounding down
+		lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
+		lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
+		return;
+	}
+
 	if (framed_now()) {
 		// Framed keeps the words off the artwork altogether, so there is
 		// nothing for a field or a strip to do: they are read on the page
@@ -765,21 +790,34 @@ static void screensaver_refresh_theme(void) {
 	}
 	if (clock_label) {
 		lv_obj_set_style_text_color(clock_label, ink_clock, 0);
+		lv_obj_set_style_text_color(date_label, ink_artist, 0);
 	}
 	if (chevron_icon) {
 		lv_obj_set_style_image_recolor(chevron_icon, chevron_ink(), 0);
 	}
-	if (idle_note) {
-		// The note shown while nothing plays wears the accent, like the rail
-		// it replaces.
-		lv_obj_set_style_image_recolor(idle_note, theme()->accent, 0);
-	}
-
 	// A theme can change while this is on screen. Reapply the source-specific
 	// field immediately, so a blurred frame never survives into a palette that
 	// has one of its own.
 	if (screensaver_is_visible()) {
 		refresh_content();
+	}
+}
+
+// The note where a picture would be, for music that is playing without one. With
+// nothing playing there is nothing to stand in for, and the screen stays black.
+static void show_placeholder(void) { lv_obj_set_hidden(cover_placeholder, !spectrum_music_playing()); }
+
+// The page behind the picture: the palette's own, or black. Black in every theme
+// when there is neither a picture nor the note, and then without a field under
+// the words either.
+static void paint_page(void) {
+	bool blank = lv_obj_is_hidden(cover_img) && lv_obj_is_hidden(cover_placeholder);
+	lv_color_t page = metadata_over_art() && !blank ? theme()->screen_bg : lv_color_black();
+	lv_obj_set_style_bg_color(saver, page, 0);
+	lv_obj_set_style_bg_color(cover_box, page, 0);
+	if (blank) {
+		set_info_strip_backdrop(NULL);
+		lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
 	}
 }
 
@@ -847,7 +885,7 @@ static void draw_framed(const lv_image_dsc_t *backdrop) {
 	} else {
 		lv_image_set_src(cover_img, NULL);
 		lv_obj_set_hidden(cover_img, true);
-		lv_obj_set_hidden(cover_placeholder, false);
+		show_placeholder();
 	}
 
 	// The page: the blurred copy behind everything in Dark and Light when the
@@ -873,12 +911,12 @@ static void draw_from_folder(void) {
 		lv_obj_set_hidden(cover_img, false);
 		lv_obj_set_hidden(cover_placeholder, true);
 	} else {
-		// An empty folder, or a card that is not there. The note in the middle
-		// of a black screen, which is what the album source shows for a track
-		// with no artwork -- the same screen, missing the same thing.
+		// An empty folder, or a card that is not there: what the album source
+		// shows for a track with no artwork -- the same screen, missing the
+		// same thing.
 		lv_image_set_src(cover_img, NULL);
 		lv_obj_set_hidden(cover_img, true);
-		lv_obj_set_hidden(cover_placeholder, false);
+		show_placeholder();
 	}
 
 	set_info_strip_backdrop(image_strip.pixels ? &image_strip.dsc : NULL);
@@ -904,7 +942,7 @@ static void refresh_content(void) {
 		spectrum_sync(); // the layer going up is the one being fed: start or stop the tick with it
 		set_page_backdrop(NULL);
 		lv_obj_set_style_bg_color(saver, lv_color_black(), 0);
-		lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
+		set_info_strip_backdrop(NULL);
 		lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
 		spectrum_apply_idle(!spectrum_music_playing());
 		spectrum_apply_backdrop();
@@ -963,9 +1001,9 @@ static void refresh_content(void) {
 		refresh_clock();
 		return;
 	}
-	lv_obj_set_style_bg_color(saver, metadata_over_art() ? theme()->screen_bg : lv_color_black(), 0);
 	if (source_uses_pictures()) {
 		draw_from_folder();
+		paint_page();
 		refresh_clock();
 		return;
 	}
@@ -973,6 +1011,7 @@ static void refresh_content(void) {
 	const lv_image_dsc_t *backdrop = player_backdrop_image();
 	if (framed_now()) {
 		draw_framed(backdrop);
+		paint_page();
 		refresh_clock();
 		return;
 	}
@@ -985,10 +1024,10 @@ static void refresh_content(void) {
 	// The player's blurred copy is as tall as whatever shows it, and one
 	// arrangement shows it behind the whole screen: a strip that tall is the
 	// screen, so that one keeps the default height and takes the top of the
-	// picture instead. The two V1 palettes deliberately never borrow that
+	// picture instead. A band too short for the words keeps it as well. The two V1 palettes deliberately never borrow that
 	// blurred copy -- their field is a colour, not a blur.
 	int strip_from_backdrop = backdrop ? (int)backdrop->header.h : 0;
-	set_strip_height(!metadata_over_art() && strip_from_backdrop > 0 && strip_from_backdrop < screen_h
+	set_strip_height(!metadata_over_art() && strip_from_backdrop > DEFAULT_STRIP_H && strip_from_backdrop < screen_h
 														 ? strip_from_backdrop : DEFAULT_STRIP_H);
 	const lv_image_dsc_t *cover = shown_cover;
 	if (cover) {
@@ -1005,12 +1044,13 @@ static void refresh_content(void) {
 	} else {
 		lv_image_set_src(cover_img, NULL);
 		lv_obj_set_hidden(cover_img, true);
-		lv_obj_set_hidden(cover_placeholder, false);
+		show_placeholder();
 	}
 
 	// In Amber and Tokyo Night this clears the blurred artwork and puts the
 	// palette's translucent field in its place.
 	set_info_strip_backdrop(backdrop);
+	paint_page();
 
 	refresh_clock();
 }
@@ -1052,6 +1092,7 @@ static void finish_hide(void) {
 	// here goes too -- about a megabyte, and the device is in use again, which
 	// is exactly when that megabyte is worth having back.
 	lv_image_set_src(cover_img, NULL);
+	lv_image_set_src(strip_blur, NULL);
 	lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
 	set_page_backdrop(NULL);
 	drop_image();
@@ -1156,7 +1197,7 @@ void screensaver_release_artwork(void) {
 	// included, which is the player's blurred copy.
 	lv_image_set_src(cover_img, NULL);
 	lv_obj_set_hidden(cover_img, true);
-	lv_obj_set_hidden(cover_placeholder, false);
+	show_placeholder();
 	set_info_strip_backdrop(NULL);
 	set_page_backdrop(NULL);
 	// The player only lets go of a picture that is changing, so the framed
@@ -1237,7 +1278,7 @@ static void spectrum_apply_backdrop(void) {
 	if (!spectrum) {
 		return;
 	}
-	if (led_now()) {
+	if (led_now() && !spectrum_idle) {
 		lv_obj_set_style_bg_color(spectrum, lv_color_make(14, 0, 0), 0);
 		lv_obj_set_style_bg_grad_color(spectrum, lv_color_make(52, 4, 3), 0);
 		lv_obj_set_style_bg_grad_dir(spectrum, LV_GRAD_DIR_VER, 0);
@@ -1249,7 +1290,7 @@ static void spectrum_apply_backdrop(void) {
 	// The LED grid is one layer so it can be swapped for Neon's whole: its
 	// segments are never hidden one by one, only recoloured between lit and
 	// the dark red of an unlit slot. It goes with the rest of the bars when
-	// nothing is playing, leaving the field to the note.
+	// nothing is playing.
 	if (led_built) {
 		lv_obj_set_hidden(led_layer, !led_now() || spectrum_idle);
 	}
@@ -1305,8 +1346,7 @@ static void led_build(void) {
 	led_cell = LV_MAX(4, screen_w / VISUALIZER_LED_BANDS);
 
 	led_layer = lv_obj_create(spectrum);
-	// Right after the rail and Neon's bars, before the idle note, so the
-	// spectrum's first children keep their places whatever order the two
+	// Right after the rail and Neon's bars, so the spectrum's first children keep their places whatever order the two
 	// grids were built in.
 	lv_obj_move_to_index(led_layer, 1 + VISUALIZER_BANDS * 24);
 	lv_obj_set_pos(led_layer, 0, 0);
@@ -1405,16 +1445,6 @@ static void spectrum_layout(void) {
 			lv_obj_set_size(spectrum_segments[b][y], cell - 2, step - 1);
 		}
 	}
-	// The note is a 128 px built-in; an icon set's arrives at its own size,
-	// so the scale is worked out from the source rather than from 128.
-	if (idle_note) {
-		const lv_image_dsc_t *src = lv_image_get_src(idle_note);
-		int side = src ? (int)LV_MAX((int)src->header.w, (int)src->header.h) : 0;
-		int want = LV_MAX(48, height / 2);
-		if (side > 0) {
-			lv_image_set_scale(idle_note, (uint32_t)(LV_SCALE_NONE * want / side));
-		}
-	}
 	if (led_built) led_layout();
 }
 
@@ -1509,23 +1539,21 @@ static bool spectrum_music_playing(void) {
 	return state.status == AUDIO_STATUS_PLAYING;
 }
 
-// No music playing (stopped or paused): the rail goes and a note in the
-// accent takes its place, centred in the field -- an idle screensaver reads
-// as "nothing playing" rather than as a flat line at level zero. The rail
-// comes back with the music.
+// No music playing (stopped or paused): the rail and the bars go and the field
+// is left black. They come back with the music.
 static void spectrum_apply_idle(bool idle) {
 	if (!spectrum || idle == spectrum_idle) {
 		return;
 	}
 	if (idle) {
-		spectrum_reset(); // the bars drop at once rather than decaying under the note
+		spectrum_reset(); // the bars drop at once rather than decaying
 	}
 	spectrum_idle = idle;
 	lv_obj_set_hidden(spectrum_rail, idle || led_now() || filaments_now() || pulse_now() || tape_now());
-	lv_obj_set_hidden(idle_note, !idle);
 	if (led_built) {
 		lv_obj_set_hidden(led_layer, idle || !led_now());
 	}
+	spectrum_apply_backdrop();
 }
 
 static void spectrum_tick(lv_timer_t *timer) {
@@ -1592,13 +1620,10 @@ static void spectrum_reset(void) {
         }
     }
     spectrum_frame = 0;
-    // Back to the at-rest drawing: rail up, note away.
+    // Back to the at-rest drawing: rail up.
     spectrum_idle = false;
     if (spectrum_rail) {
         lv_obj_set_hidden(spectrum_rail, led_now() || filaments_now() || pulse_now() || tape_now());
-    }
-    if (idle_note) {
-        lv_obj_set_hidden(idle_note, true);
     }
 }
 
@@ -1664,7 +1689,7 @@ void screensaver_init(gui_config_t *cfg) {
 	lv_obj_set_event_bubble(cover_box, true);
 	lv_obj_set_clickable(cover_box, false);
 
-	// Nothing to show for a track with no artwork: the same note the player
+	// Nothing to show for a playing track with no artwork: the same note the player
 	// puts in the same place, so the screensaver is recognisably the player
 	// with the controls taken away rather than a different screen that has
 	// gone wrong.
@@ -1710,7 +1735,13 @@ void screensaver_init(gui_config_t *cfg) {
 	lv_obj_set_event_bubble(info_strip, true);
 	lv_obj_set_clickable(info_strip, false);
 	lv_obj_set_flex_flow(info_strip, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(info_strip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_flex_align(info_strip, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+
+	strip_blur = lv_image_create(info_strip); // first, so it is behind the words
+	lv_obj_set_ignore_layout(strip_blur, true);
+	lv_image_set_inner_align(strip_blur, LV_IMAGE_ALIGN_STRETCH);
+	lv_obj_center(strip_blur);
+	lv_obj_set_hidden(strip_blur, true);
 
 	// None of the ink is set here. What the words and the marks are drawn in
 	// depends on the palette -- Amber's cream and signal orange, Tokyo Night's
@@ -1730,12 +1761,17 @@ void screensaver_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_align(artist_label, LV_TEXT_ALIGN_CENTER, 0);
 	scrolltext_apply(artist_label);
 
-	// The time, in the largest figures the screen has -- lifted clear of the
-	// sign below it (see CLOCK_LIFT).
+	// The time, in the largest figures the screen has, and the date under it in
+	// small type (see DATE_CLEAR_SIGN).
 	clock_label = lv_label_create(info_strip);
 	lv_obj_set_style_text_font(clock_label, &font_ui_72, 0);
 	lv_obj_set_style_pad_top(clock_label, bp_pick(2, 6), 0);
-	lv_obj_set_style_translate_y(clock_label, -CLOCK_LIFT, 0);
+
+	date_label = lv_label_create(info_strip);
+	lv_label_set_text(date_label, "");
+	lv_obj_set_style_text_font(date_label, &font_ui_18, 0);
+	lv_obj_set_style_margin_top(date_label, -DATE_RISE, 0);
+	lv_obj_set_style_margin_bottom(date_label, DATE_CLEAR_SIGN, 0);
 
 	// The way out, spelled out: swipe up. A sign, not a button -- tapping it
 	// does nothing, since the screensaver is only dismissed by dragging -- so it
@@ -1797,18 +1833,6 @@ void screensaver_init(gui_config_t *cfg) {
 	if (viz_style == SCREENSAVER_VIZ_STYLE_LED) {
 		led_build();
 	}
-	// Nothing playing: a note in the accent, centred in the field where the
-	// rail would otherwise be the only thing standing (see spectrum_apply_idle).
-	// The same glyph the player shows for a track with no artwork, at half the
-	// spectrum area's height, recolored with the accent in screensaver_refresh_theme.
-	// Made last, after the LED grid, so the rail, bars and grid keep their
-	// places as the spectrum's first children.
-	idle_note = lv_image_create(spectrum);
-	lv_image_set_src(idle_note, &icon_music_note);
-	lv_obj_set_style_image_recolor_opa(idle_note, LV_OPA_COVER, 0);
-	lv_obj_center(idle_note);
-	lv_obj_set_clickable(idle_note, false);
-	lv_obj_set_hidden(idle_note, true);
 	spectrum_layout();
 	spectrum_apply_backdrop();
 
