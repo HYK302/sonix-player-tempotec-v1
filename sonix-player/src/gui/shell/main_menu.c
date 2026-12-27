@@ -22,7 +22,8 @@
 #include "src/gui/settings/settings.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
-#include "src/gui/streaming/streaming.h"
+#include "src/gui/time/time_icon.h"
+#include "src/gui/time/timepage.h"
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/gui/wireless/wireless.h"
@@ -77,7 +78,7 @@ static void mini_player_clear_edge(void) {
 
 static const lv_image_dsc_t *const NORMAL_MENU_ICONS[6] = {
 	&icon_menu_music,
-	&icon_menu_streaming,
+	&icon_time_menu,
 	&icon_menu_wireless,
 	&icon_menu_audiobooks,
 	&icon_menu_more,
@@ -86,7 +87,7 @@ static const lv_image_dsc_t *const NORMAL_MENU_ICONS[6] = {
 
 static const lv_image_dsc_t *const TOKYO_MENU_ICONS[6] = {
 	&icon_music2,           // Music
-	&icon_radio_player,     // Streaming
+	&icon_time_glyph,       // Time
 	&icon_wifi_high,        // Wireless
 	&icon_files_audiobook,  // Audiobooks
 	&icon_ellipsis_vertical, // More
@@ -235,7 +236,9 @@ static void main_menu_refresh_tiles(void) {
 		const lv_image_dsc_t *source = glyphs ? TOKYO_MENU_ICONS[i] : NORMAL_MENU_ICONS[i];
 		if (i == 0 && browse) source = glyphs ? &icon_folder : &icon_menu_explorer;
 		if (i == 3 && books) source = glyphs ? &icon_files_book : &icon_menu_books;
-		if (icons_only && !theme_icon_has_art(source) && !(i == 0 && browse) && !(i == 3 && books)) {
+		// Time (tile 1) has one drawing for this, large enough to be scaled down.
+		if (icons_only && glyphs && i == 1) source = &icon_time_glyph_large;
+		if (icons_only && i != 1 && !theme_icon_has_art(source) && !(i == 0 && browse) && !(i == 3 && books)) {
 			// Use art pre-rasterized at the final pixel size, not stretched
 			// toolbar glyphs or colored art filtered for a second time.
 			// Matching source/layout sizes also avoids LVGL's fractional image
@@ -520,7 +523,7 @@ void main_menu_init(gui_config_t *cfg) {
 
 	const grid_entry_t entries[] = {
 		{"music", &icon_menu_music, NULL, open_home_music},
-		{"streaming", &icon_menu_streaming, &streaming_screen, NULL},
+		{"time", &icon_time_menu, &time_screen, NULL},
 		{"wireless", &icon_menu_wireless, &wireless_screen, NULL},
 		{"audiobooks", &icon_menu_audiobooks, NULL, open_home_library},
 		// The door to the More page, which holds the DAC and anything else

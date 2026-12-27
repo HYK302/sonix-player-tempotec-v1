@@ -36,6 +36,7 @@
 #include "src/system/device/chargemode.h"
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/playback/sleeptimer.h"
+#include "src/system/device/alarmclock.h"
 #include "src/system/audio/usbaudio.h"
 #include "src/system/audio/usbhostmode.h"
 #include "src/system/audio/usbhostprobe.h"
@@ -2647,6 +2648,9 @@ int main(int argc, char **argv) {
 	// audiobook and podcast pages read their switch and their wheels while
 	// they are built, and read before this they all say off, 0 minutes.
 	sleeptimer_init();
+
+	// The timer and the alarms of the Time page, whose rows are built from this.
+	alarmclock_init();
 
 	// The Power page offers RGB effects only after the controller is acquired.
 	led_init();

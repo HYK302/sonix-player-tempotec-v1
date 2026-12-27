@@ -342,6 +342,25 @@ a self-signed certificate), and HLS.
   in vertical mode they move one screen at a time and cross chapter boundaries
   at the ends. Play/Pause and volume remain available for background audio.
 
+## Time
+
+**Time** takes the place of **Streaming** on the main menu and holds two pages.
+
+- **Timer** - hours, minutes and seconds on three wheels, with **Start**, **Pause**, **Resume** and
+  **Cancel**. It keeps counting with the screen off and remembers the last length used. Switching the
+  player off ends it.
+- **Alarm** - up to five alarms, each with a time, the days it repeats on (none: it rings once and
+  switches itself off) and its own switch. The date and time have to be set.
+- **When one goes off** - the screen comes on with **Dismiss**, and for an alarm **Snooze 5 min**.
+  Music pauses, three soft notes repeat, and the music goes on from the same place once it is
+  answered. The power button snoozes an alarm and dismisses a timer. Unanswered, the sound stops after a minute and the
+  card stays.
+- **Level** - the notes follow the volume the player is set to. They begin almost silent, rise over
+  eight seconds and stop well under full scale. They are heard only through the headphones, so at volume 0 there
+  is only the card.
+- **Standby** - the player wakes itself for the next alarm or the end of the timer. While a timer runs
+  or an alarm is on, automatic power-off waits. An alarm cannot ring once the player is switched off.
+
 ## Tools
 
 > **Calculator**, **Notes**, **Vault** and **Pet** are in the

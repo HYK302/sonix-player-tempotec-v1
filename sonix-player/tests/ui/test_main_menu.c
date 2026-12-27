@@ -46,6 +46,7 @@
 #include "src/gui/shell/toast.h"
 #include "src/gui/shell/topbar.h"
 #include "src/gui/streaming/streaming.h"
+#include "src/gui/time/time_icon.h"
 #include "src/gui/wireless/wireless.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
@@ -140,7 +141,7 @@ static void check_custom_theme(void) {
 
 const char *storage_sd_root(void) { return NULL; }
 
-lv_obj_t *streaming_screen, *wireless_screen;
+lv_obj_t *streaming_screen, *wireless_screen, *time_screen;
 lv_obj_t *audiobooks_screen, *morepage_screen, *settings_screen, *player_screen;
 lv_obj_t *ebookpage_screen, *browser_screen, *musicsettings_screen;
 
@@ -513,9 +514,8 @@ static void set_icons_only(bool enabled) {
  * Verify the widget draws exactly that badge: one ARGB8888 picture at the
  * requested size, unscaled, with its squircle alpha edges and baked colours
  * preserved in both ARGB8888 and the panel's RGB565. */
-static void check_glass_badge(lv_obj_t *icon, int tile, int size) {
+static void check_glass_badge(lv_obj_t *icon, const lv_image_dsc_t *glyph, int size) {
 	const lv_image_dsc_t *source = lv_image_get_src(icon);
-	const lv_image_dsc_t *glyph = main_menu_icon_native(tile, true, size);
 	assert(glyph);
 	const lv_image_dsc_t *expected = NULL;
 	for (int tone = THEME_SEMANTIC_BLUE; tone <= THEME_SEMANTIC_MUTED; tone++) {
@@ -564,10 +564,12 @@ static void check_glass_badge(lv_obj_t *icon, int tile, int size) {
 static void check_native_icon(lv_obj_t *icon, int tile, int size) {
 	// A missing exact size resolves to the nearest larger bucket, which LVGL
 	// downscales; the widget never sees an upscaled source.
-	const lv_image_dsc_t *expected = main_menu_icon_native(tile, theme_uses_function_glyphs(), size);
+	// Time (tile 1) has one drawing of its own instead of a set of sizes.
+	const lv_image_dsc_t *expected = tile != 1 ? main_menu_icon_native(tile, theme_uses_function_glyphs(), size)
+		: theme_uses_function_glyphs() ? &icon_time_glyph_large : &icon_time_menu;
 	assert(expected);
 	if (theme_is_liquid_glass() && theme_uses_function_glyphs()) {
-		check_glass_badge(icon, tile, size);
+		check_glass_badge(icon, expected, size);
 		return;
 	}
 	const lv_image_dsc_t *source = lv_image_get_src(icon);
@@ -795,6 +797,7 @@ int main(int argc, char **argv) {
 	addons_seed(false);
 	music_screen = lv_obj_create(NULL);
 	streaming_screen = lv_obj_create(NULL);
+	time_screen = lv_obj_create(NULL);
 	wireless_screen = lv_obj_create(NULL);
 	audiobooks_screen = lv_obj_create(NULL);
 	ebookpage_screen = lv_obj_create(NULL);
@@ -1444,7 +1447,7 @@ int main(int argc, char **argv) {
 	assert(strcmp(lv_label_get_text(music_label), tr("music")) == 0);
 	assert(lang_set("English"));
 	assert(strcmp(lv_label_get_text(music_label), tr("music")) == 0);
-	lv_obj_t *destinations[] = {music_screen, streaming_screen, wireless_screen,
+	lv_obj_t *destinations[] = {music_screen, time_screen, wireless_screen,
 		audiobooks_screen, morepage_screen, settings_screen};
 	for (int i = 0; i < 6; i++) {
 		lv_obj_send_event(lv_obj_get_child(grid, i), LV_EVENT_CLICKED, NULL);

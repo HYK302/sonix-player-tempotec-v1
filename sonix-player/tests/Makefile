@@ -1043,7 +1043,7 @@ UI_SRC = $(ROOT)/tests/ui/test_main_menu.c $(ROOT)/src/gui/shell/main_menu.c \
          $(ROOT)/src/gui/library/music.c $(ROOT)/src/gui/shell/popover.c \
          $(ROOT)/src/gui/shell/scrolltext.c \
          $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c $(ROOT)/src/gui/pet/peticon.c \
-         $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+         $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
          $(ROOT)/src/gui/streaming/jellyfin_icon.c \
          $(ROOT)/src/gui/settings/appearance.c $(ROOT)/src/gui/settings/volumesteprow.c \
          $(ROOT)/src/system/device/volumestep.c \
@@ -1275,7 +1275,7 @@ TOOLS_SRC = $(ROOT)/tests/ui/test_tools_pages.c \
             $(ROOT)/src/system/notes/notesstore.c $(ROOT)/src/system/text/textfile.c \
             $(ROOT)/src/gui/library/textview.c $(ROOT)/src/gui/library/pictureview.c \
             $(ROOT)/src/gui/shell/morepage.c $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c \
-            $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+            $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
             $(ROOT)/src/gui/streaming/jellyfin_icon.c \
             $(ROOT)/src/system/addons/addons.c \
             $(ROOT)/src/gui/shell/settingsrow.c $(ROOT)/src/gui/shell/keyboard.c \
@@ -1381,6 +1381,38 @@ albumgrid-ui: $(BUILD)/test_albumgrid_ui
 $(BUILD)/ui/src/gui/library/medialist.o: UI_CFLAGS += -Wno-missing-field-initializers
 
 $(BUILD)/test_albumgrid_ui: $(ALBUMGRID_UI_OBJ)
+	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
+
+# The timer and the alarms: the model against a clock moved by hand, the level
+# and shape of the sound, and the pages and the ringing card pressed by finger.
+.PHONY: alarmclock timepage-ui
+alarmclock: $(BUILD)/test_alarmclock
+	$(BUILD)/test_alarmclock
+
+$(BUILD)/test_alarmclock: test_alarmclock.c $(ROOT)/src/system/device/alarmclock.c \
+                          $(ROOT)/src/system/device/alarmclock.h $(ROOT)/src/system/audio/alarmsound.c \
+                          $(ROOT)/src/system/audio/alarmsound.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Wno-missing-field-initializers -I$(ROOT)/lvgl \
+		-DLV_CONF_PATH='"$(abspath ui/lv_conf.h)"' -o $@ test_alarmclock.c $(LDFLAGS) $(LDLIBS)
+
+TIMEPAGE_UI_SRC = $(ROOT)/tests/ui/test_timepage.c $(ROOT)/src/gui/time/timepage.c \
+                  $(ROOT)/src/gui/time/time_icon.c $(ROOT)/src/gui/shell/gridpage.c \
+                  $(ROOT)/src/gui/shell/glassicons.c $(ROOT)/src/gui/pet/peticon.c \
+                  $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+                  $(ROOT)/src/gui/streaming/jellyfin_icon.c $(ROOT)/src/gui/shell/settingsrow.c \
+                  $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/shell/icons.c \
+                  $(ROOT)/src/gui/board_profile.c $(ROOT)/src/system/core/config.c \
+                  $(ROOT)/src/system/core/lang.c $(ROOT)/tests/ui/glassbg_stub.c
+TIMEPAGE_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(TIMEPAGE_UI_SRC)) \
+                  $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
+
+$(BUILD)/ui/tests/ui/test_timepage.o: UI_CFLAGS += -Wno-missing-field-initializers
+
+timepage-ui: $(BUILD)/test_timepage
+	$(BUILD)/test_timepage ../../sonix-packer/assets/V1/usr/resource/sonix/language
+
+$(BUILD)/test_timepage: $(TIMEPAGE_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
 STATS_UI_SRC = $(ROOT)/tests/ui/test_stats.c $(ROOT)/src/gui/library/stats.c \
@@ -1756,7 +1788,7 @@ $(BUILD)/test_tidal_pages: $(TIDALPAGE_OBJ)
 # the others are; the page and the shell are the real ones.
 YTMUSICPAGE_SRC = $(ROOT)/tests/ui/test_ytmusic_pages.c \
                      $(ROOT)/src/gui/streaming/ytmusicpage.c \
-                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
                      $(ROOT)/src/gui/streaming/jellyfin_icon.c \
                      $(ROOT)/src/gui/shell/settingsrow.c \
                      $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c \
@@ -2067,7 +2099,7 @@ $(BUILD)/test_soundcloud: test_soundcloud.c $(ROOT)/build_gen/streamkeys_key.h $
 
 SOUNDCLOUDPAGE_SRC = $(ROOT)/tests/ui/test_soundcloud_pages.c \
                      $(ROOT)/src/gui/streaming/soundcloudpage.c \
-                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
                      $(ROOT)/src/gui/streaming/jellyfin_icon.c \
                      $(ROOT)/src/gui/shell/settingsrow.c \
                      $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c \
@@ -2097,7 +2129,7 @@ SUBSONICPAGE_SRC = $(ROOT)/tests/ui/test_subsonic_pages.c \
                      $(ROOT)/src/gui/streaming/subsonicpage.c \
                      $(ROOT)/src/gui/streaming/subsonicdlpage.c \
                      $(ROOT)/src/system/streaming/subsonicdl.c \
-                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
                      $(ROOT)/src/gui/streaming/jellyfin_icon.c \
                      $(ROOT)/src/gui/shell/settingsrow.c \
                      $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c \
@@ -2125,7 +2157,7 @@ $(BUILD)/test_subsonic_pages: $(SUBSONICPAGE_OBJ)
 # Flylo's favs, in every language and every theme.
 RADIOPAGE_SRC = $(ROOT)/tests/ui/test_radio_pages.c \
                      $(ROOT)/src/gui/streaming/radiopage.c \
-                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
                      $(ROOT)/src/gui/streaming/jellyfin_icon.c \
                      $(ROOT)/src/gui/shell/settingsrow.c \
                      $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c \
@@ -2158,7 +2190,7 @@ QOBUZPAGE_SRC = $(ROOT)/tests/ui/test_qobuz_pages.c \
                      $(ROOT)/src/gui/streaming/qobuzgenregrid.c \
                      $(ROOT)/src/gui/streaming/qobuzgenre_icons.c \
                      $(ROOT)/src/gui/streaming/qobuzgenreorder.c \
-                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
                      $(ROOT)/src/gui/streaming/jellyfin_icon.c \
                      $(ROOT)/src/gui/shell/settingsrow.c \
                      $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c \
@@ -2212,7 +2244,7 @@ $(BUILD)/test_jellyfin: test_jellyfin.c $(JELLYFIN_CORE) $(SOUNDCLOUD_DECODE)
 JELLYFINPAGE_SRC = $(ROOT)/tests/ui/test_jellyfin_pages.c \
                    $(ROOT)/src/gui/streaming/jellyfinpage.c \
                    $(ROOT)/src/gui/streaming/jellyfin_icon.c \
-                   $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c \
+                   $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c \
                    $(ROOT)/src/gui/shell/settingsrow.c \
                    $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c \
                    $(ROOT)/src/gui/shell/keyboard.c \
@@ -2285,7 +2317,7 @@ LAN_PREVIEW_SRC = tests/ui/test_streaming_preview.c src/gui/streaming/streaming.
                   src/gui/streaming/networkmusicpage.c src/gui/wireless/listentogether.c
 LAN_PREVIEW_SHARED = $(NETWORKMUSIC_UI_COMMON) $(ROOT)/src/system/net/networkcredentials.c \
                      $(ROOT)/src/system/core/json.c $(ROOT)/src/gui/shell/gridpage.c $(ROOT)/src/gui/shell/glassicons.c $(ROOT)/src/gui/pet/peticon.c \
-                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/streaming/jellyfin_icon.c
+                     $(ROOT)/src/gui/streaming/soundcloud_icon.c $(ROOT)/src/gui/streaming/ytmusic_icon.c $(ROOT)/src/gui/time/time_icon.c $(ROOT)/src/gui/streaming/jellyfin_icon.c
 LAN_PREVIEW_OBJ = $(addprefix $(BUILD)/ui-preview/,$(LAN_PREVIEW_SRC:.c=.o)) \
                   $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(LAN_PREVIEW_SHARED)) $(UI_LVGL_OBJ)
 .PHONY: streaming-preview-ui

@@ -17,6 +17,7 @@
 #include "src/gui/streaming/jellyfin_icon.h"
 #include "src/gui/streaming/soundcloud_icon.h"
 #include "src/gui/streaming/ytmusic_icon.h"
+#include "src/gui/time/time_icon.h"
 #include "src/system/core/lang.h"
 
 #define GRID_GAP 14
@@ -281,6 +282,9 @@ static bool gridpage_tokyo_icon(const char *label, const lv_image_dsc_t **icon, 
 	} icons[] = {
 		{"music", &icon_music2, THEME_SEMANTIC_CYAN},
 		{"streaming", &icon_radio_player, THEME_SEMANTIC_PURPLE},
+		{"time", &icon_time_glyph, THEME_SEMANTIC_PURPLE},
+		{"timer", &icon_timer_glyph, THEME_SEMANTIC_AMBER},
+		{"alarm", &icon_alarm_glyph, THEME_SEMANTIC_PURPLE},
 		{"wireless", &icon_wifi_high, THEME_SEMANTIC_BLUE},
 		{"audiobooks", &icon_files_audiobook, THEME_SEMANTIC_AMBER},
 		{"more", &icon_ellipsis_vertical, THEME_SEMANTIC_GREEN},
@@ -395,9 +399,8 @@ static void gridpage_apply_theme_page(gridpage_theme_page_t *page) {
 		bool tint = glyphs;
 		lv_color_t color = theme_semantic_color(tone);
 		// Favourites has no picture of its own, only the white star mask, which
-		// vanishes on a light card: draw it solid and yellow.
+		// vanishes on a light card: draw its outline yellow.
 		if (!glyphs && icon == &icon_star && !theme_icon_has_art(icon)) {
-			icon = &icon_star_filled;
 			tint = true;
 			color = lv_color_make(245, 184, 0);
 		}

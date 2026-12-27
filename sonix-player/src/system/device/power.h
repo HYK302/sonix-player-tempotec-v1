@@ -179,6 +179,10 @@ void power_slow_in_standby(lv_timer_t *timer, uint32_t standby_period_ms);
 // does. It returns true if it put something on screen, which is what tells
 // power.c whether the extra repaint is worth doing. NULL clears it.
 void power_set_wake_hook(bool (*cb)(void));
+
+// Offered every short press of the power button before the screen follows it;
+// returning true means the press was for the callback (a ringing alarm).
+void power_set_button_hook(bool (*cb)(void));
 // Queue a power-button action. The physical key reader posts this on key-down
 // for a dark-screen wake (and consumes key-up); otherwise short presses post
 // on release. A volume chord already held still takes precedence. Touch wake uses the same queue.

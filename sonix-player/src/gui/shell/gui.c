@@ -92,6 +92,7 @@
 #include "src/gui/shell/switcher.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/settings/timeset.h"
+#include "src/gui/time/timepage.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/iconset.h"
@@ -743,6 +744,10 @@ void gui_init(gui_config_t *cfg) {
 	details_screen = lv_obj_create(NULL);
 	wireless_screen = lv_obj_create(NULL);
 	streaming_screen = lv_obj_create(NULL);
+	time_screen = lv_obj_create(NULL);
+	timer_screen = lv_obj_create(NULL);
+	alarms_screen = lv_obj_create(NULL);
+	alarmedit_screen = lv_obj_create(NULL);
 	radiopage_screen = lv_obj_create(NULL);
 	dacpage_screen = lv_obj_create(NULL);
 	radiolist_screen = lv_obj_create(NULL);
@@ -874,6 +879,7 @@ void gui_init(gui_config_t *cfg) {
 	videoplayer_ui_init(cfg);
 	filespage_init(cfg);
 	streaming_init(cfg);
+	timepage_init(cfg);
 
 	player_init(cfg);
 
@@ -935,7 +941,7 @@ void gui_init(gui_config_t *cfg) {
 		// only way out of it.
 		medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, wireless_screen,
 		streaming_screen,		 radiopage_screen,	radiolist_screen,	radiosearch_screen,
-		morepage_screen,
+		morepage_screen,		 time_screen,
 	};
 	for (size_t i = 0; i < sizeof(player_swipe_screens) / sizeof(player_swipe_screens[0]); i++) {
 		player_sheet_attach_drag(player_swipe_screens[i], true);
@@ -958,7 +964,7 @@ void gui_init(gui_config_t *cfg) {
 		btsettings_screen, btaudio_screen,	 airpodspage_screen, airplay_screen,   streaming_screen,
 		radiopage_screen,  radiolist_screen, radiosearch_screen,
 		dlna_screen,	   sonixlink_screen,	 morepage_screen,	  gearboypage_screen,
-		petpage_screen,
+		petpage_screen,	   time_screen,			 timer_screen,		  alarms_screen,	alarmedit_screen,
 	};
 	for (size_t i = 0; i < sizeof(back_swipe_screens) / sizeof(back_swipe_screens[0]); i++) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);
@@ -1053,6 +1059,9 @@ void gui_init(gui_config_t *cfg) {
 	// is also used for manual fallback, and its LVGL polling timer is ready if
 	// the user chooses that route.
 	timeset_init(cfg);
+
+	// After every other card and panel of the top layer: it rings over them all.
+	timepage_ring_init(cfg);
 
 	// First boot asks in sequence: language, Wi-Fi (for automatic date, time
 	// and time-zone setup), then the manual clock only when automatic setup is

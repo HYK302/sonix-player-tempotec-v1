@@ -31,6 +31,7 @@
 #include "src/system/audio/tapepads.h"
 #include "src/system/audio/taperecorder.h"
 #include "src/system/library/audiobookdb.h"
+#include "src/system/device/alarmclock.h"
 #include "src/system/device/clock.h"
 #include "src/system/pet/petwatch.h"
 #include "src/system/playback/device_state.h"
@@ -946,6 +947,7 @@ static bool bluetooth_in_use(void) {
 static bool player_is_busy(bool playing, uint32_t input_idle) {
 	return playing ||							   // a track or a station
 		   input_idle < POWER_TICK_MS * 4 ||	   // a key just pressed
+		   alarmclock_pending() ||			   // an alarm or a timer still to ring, which needs the player on
 		   usbdac_is_active() ||				   // a computer feeding the DAC
 		   usb_storage_active() ||				   // the card exported over USB
 		   gearboy_running() ||					   // the emulator
@@ -1189,6 +1191,7 @@ static void mem_skip(const char *why) {
 #define RTC_WAKEALARM_PATH "/sys/class/rtc/rtc0/wakealarm"
 
 static bool g_rtc_alarm_armed;
+static bool g_rtc_alarm_auto_off; // what for: the automatic shutdown, or an alarm
 static time_t g_rtc_alarm_at;
 // The same deadline on CLOCK_BOOTTIME. The wall clock is not usable for this:
 // it does not count the sleep, and clock_resync() -- the one thing that would
@@ -1220,8 +1223,41 @@ static void rtc_alarm_disarm(void) {
 	printf("power: RTC wake alarm disarmed\n");
 }
 
+// Programs the wake `seconds` from now. Cleared first: the kernel rejects a new
+// alarm over a pending one.
+static bool rtc_alarm_arm(long seconds) {
+	char buf[32];
+	time_t at = time(NULL) + seconds;
+	snprintf(buf, sizeof(buf), "%lld", (long long)at);
+	if (!rtc_wakealarm_write("0") || !rtc_wakealarm_write(buf)) {
+		return false;
+	}
+	g_rtc_alarm_armed = true;
+	g_rtc_alarm_at = at;
+	g_rtc_alarm_boot_at = boottime_ms() + (uint32_t)seconds * 1000u;
+	return true;
+}
+
+// Before an alarm or the timer is due, the wake-up and the clock being put right
+// have to be over; and a sleep shorter than this is not worth its teardown.
+#define RTC_ALARM_LEAD_S 4
+#define RTC_ALARM_MIN_SLEEP_S 90
+
+// The next alarm or timer. While one is pending there is no automatic shutdown
+// to arm for (see player_is_busy()), so the one RTC alarm is enough.
+static bool rtc_alarm_arm_for_alarmclock(void) {
+	long due = alarmclock_seconds_until_next();
+	g_rtc_alarm_auto_off = false;
+	if (due < RTC_ALARM_MIN_SLEEP_S || !rtc_alarm_arm(due - RTC_ALARM_LEAD_S)) {
+		return false;
+	}
+	printf("power: mem: RTC wake in %ld s for an alarm or the timer\n", due - RTC_ALARM_LEAD_S);
+	return true;
+}
+
 static void rtc_alarm_arm_for_auto_off(void) {
 	g_rtc_alarm_armed = false;
+	g_rtc_alarm_auto_off = true;
 	// Cleared on every path, not only when a new one is written: an alarm left
 	// over from an earlier suspend outlives the setting that armed it, and fires
 	// later to wake a device that has no reason to wake -- with the software
@@ -1236,20 +1272,9 @@ static void rtc_alarm_arm_for_auto_off(void) {
 		return; // already expired: the normal awake tick handles it
 	}
 	long remaining_s = (long)((g_auto_off_ms - idle_wall) / 1000u) + 5; // margin
-	// Cleared first (the kernel rejects a new alarm over a pending one), then
-	// the absolute time in epoch seconds, which is how the RTC keeps it.
-	if (!rtc_wakealarm_write("0")) {
+	if (!rtc_alarm_arm(remaining_s)) {
 		return;
 	}
-	char buf[32];
-	time_t at = time(NULL) + remaining_s;
-	snprintf(buf, sizeof(buf), "%lld", (long long)at);
-	if (!rtc_wakealarm_write(buf)) {
-		return;
-	}
-	g_rtc_alarm_armed = true;
-	g_rtc_alarm_at = at;
-	g_rtc_alarm_boot_at = boottime_ms() + (uint32_t)remaining_s * 1000u;
 	printf("power: mem: RTC wake in %ld s for the automatic shutdown\n", remaining_s);
 }
 
@@ -1399,8 +1424,18 @@ static void suspend_to_ram(void) {
 	sync();
 
 	// 4-ter. The RTC alarm: if the automatic shutdown deadline falls during the
-	//        sleep, it is what wakes the device to actually shut down.
-	rtc_alarm_arm_for_auto_off();
+	//        sleep, it is what wakes the device to actually shut down. An alarm
+	//        or a timer still to ring takes its place.
+	if (!alarmclock_pending()) {
+		rtc_alarm_arm_for_auto_off();
+	} else if (!rtc_alarm_arm_for_alarmclock()) {
+		// It took one a moment ago (see suspend_if_idle()). Asleep without it
+		// the alarm would never ring.
+		headset_suspend_finish();
+		audio_force_output_reinit_after_resume();
+		mem_skip("the RTC would not take the wake-up for the alarm");
+		return;
+	}
 
 	// 5. The write that stops the SoC. Blocks until the wake: everything after
 	//    it already runs on the other side.
@@ -1520,7 +1555,7 @@ static void suspend_to_ram(void) {
 	bool user_woke_it = g_power_button_pending;
 	pthread_mutex_unlock(&g_lock);
 
-	if (rc == 0 && g_rtc_alarm_armed && !user_woke_it && (int32_t)(boottime_ms() - g_rtc_alarm_boot_at) >= 0) {
+	if (rc == 0 && g_rtc_alarm_armed && g_rtc_alarm_auto_off && !user_woke_it && (int32_t)(boottime_ms() - g_rtc_alarm_boot_at) >= 0) {
 		power_auto_off_now("RTC wake after mem: the idle time has run out");
 	}
 
@@ -1664,6 +1699,12 @@ static void suspend_if_idle(uint32_t now, bool playing) {
 		mem_skip("Wi-Fi just switched off: mem starts on the next round");
 		return;
 	}
+	// Asked here, before anything is torn down. An RTC that cannot be programmed
+	// costs the sleep, not the alarm.
+	if (alarmclock_pending() && !rtc_alarm_arm_for_alarmclock()) {
+		mem_skip("an alarm or the timer is nearly due, or the RTC cannot wake for it");
+		return;
+	}
 
 	suspend_to_ram();
 }
@@ -1787,8 +1828,10 @@ static void standby_timers_set_paused(bool paused) {
 // took over the frame. The GUI hangs the screensaver off it; nothing here knows
 // what it does.
 static bool (*g_wake_hook)(void);
+static bool (*g_button_hook)(void);
 
 void power_set_wake_hook(bool (*cb)(void)) { g_wake_hook = cb; }
+void power_set_button_hook(bool (*cb)(void)) { g_button_hook = cb; }
 
 void power_screen_off(void) {
 	waveform_set_screen_on(false); // told, but not a reason to stop -- see waveform.h
@@ -2262,7 +2305,7 @@ static void power_timer_cb(lv_timer_t *timer) {
 	pthread_mutex_unlock(&g_lock);
 
 	if (btn) {
-		if ((int32_t)(now - g_ignore_button_until) >= 0) {
+		if (!(g_button_hook && g_button_hook()) && (int32_t)(now - g_ignore_button_until) >= 0) {
 			power_toggle_screen();
 		}
 		power_notify_activity(); // a power press always counts as activity
