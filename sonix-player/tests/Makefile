@@ -1421,6 +1421,24 @@ timepage-ui: $(BUILD)/test_timepage
 $(BUILD)/test_timepage: $(TIMEPAGE_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
+# The Stream page: its stations, and what it says without a network.
+.PHONY: streampage-ui
+STREAMPAGE_UI_SRC = $(ROOT)/tests/ui/test_streampage.c $(ROOT)/src/gui/streaming/streampage.c \
+                    $(ROOT)/src/gui/shell/settingsrow.c $(ROOT)/src/gui/shell/theme.c \
+                    $(ROOT)/src/gui/shell/icons.c $(ROOT)/src/gui/board_profile.c \
+                    $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c \
+                    $(ROOT)/tests/ui/glassbg_stub.c
+STREAMPAGE_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(STREAMPAGE_UI_SRC)) \
+                    $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
+
+$(BUILD)/ui/tests/ui/test_streampage.o: UI_CFLAGS += -Wno-missing-field-initializers
+
+streampage-ui: $(BUILD)/test_streampage
+	$(BUILD)/test_streampage ../../sonix-packer/assets/V1/usr/resource/sonix/language
+
+$(BUILD)/test_streampage: $(STREAMPAGE_UI_OBJ)
+	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
+
 STATS_UI_SRC = $(ROOT)/tests/ui/test_stats.c $(ROOT)/src/gui/library/stats.c \
                $(ROOT)/src/gui/shell/settingsrow.c $(ROOT)/src/gui/shell/theme.c \
                $(ROOT)/src/gui/board_profile.c $(ROOT)/src/system/core/config.c $(ROOT)/tests/ui/glassbg_stub.c

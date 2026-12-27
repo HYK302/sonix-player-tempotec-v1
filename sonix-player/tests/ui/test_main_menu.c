@@ -10,7 +10,6 @@
 #include "src/gui/board_profile.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/ebook/ebookpage.h"
-#include "src/gui/library/audiobooks.h"
 #include "src/gui/library/libraryscan.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/library/music.h"
@@ -47,6 +46,7 @@
 #include "src/gui/shell/toast.h"
 #include "src/gui/shell/topbar.h"
 #include "src/gui/streaming/streaming.h"
+#include "src/gui/streaming/streampage.h"
 #include "src/gui/time/time_icon.h"
 #include "src/gui/wireless/wireless.h"
 #include "src/system/core/config.h"
@@ -143,7 +143,7 @@ static void check_custom_theme(void) {
 const char *storage_sd_root(void) { return NULL; }
 
 lv_obj_t *streaming_screen, *wireless_screen, *time_screen;
-lv_obj_t *audiobooks_screen, *morepage_screen, *settings_screen, *player_screen;
+lv_obj_t *stream_screen, *morepage_screen, *settings_screen, *player_screen;
 lv_obj_t *ebookpage_screen, *browser_screen, *musicsettings_screen;
 
 lv_font_t font_ui_14, font_ui_16, font_ui_18, font_ui_20, font_ui_20_bold;
@@ -260,7 +260,6 @@ static device_state_t strip_state;
 void device_state_get(device_state_t *out) { *out = strip_state; }
 bool gui_card_available(void) { return true; }
 void gui_notify_no_card(void) { assert(!"unexpected missing card"); }
-void audiobooks_open(void) { switch_screen(audiobooks_screen); }
 void gui_notify_popup(const char *text) { (void)text; assert(!"unexpected popup"); }
 void toast_error(const char *text) { (void)text; assert(!"unexpected error"); }
 /* The busy card a pick puts up, and the success card that replaces it: this
@@ -565,8 +564,10 @@ static void check_glass_badge(lv_obj_t *icon, const lv_image_dsc_t *glyph, int s
 static void check_native_icon(lv_obj_t *icon, int tile, int size) {
 	// A missing exact size resolves to the nearest larger bucket, which LVGL
 	// downscales; the widget never sees an upscaled source.
-	// Time (tile 1) has one drawing of its own instead of a set of sizes.
-	const lv_image_dsc_t *expected = tile != 1 ? main_menu_icon_native(tile, theme_uses_function_glyphs(), size)
+	// Time (tile 1) has one drawing of its own instead of a set of sizes, and
+	// Stream (tile 3) one coloured drawing and the second glyph of the set.
+	const lv_image_dsc_t *expected = tile == 3 && !theme_uses_function_glyphs() ? &icon_stream_menu
+		: tile != 1 ? main_menu_icon_native(tile == 3 ? 1 : tile, theme_uses_function_glyphs(), size)
 		: theme_uses_function_glyphs() ? &icon_time_glyph_large : &icon_time_menu;
 	assert(expected);
 	if (theme_is_liquid_glass() && theme_uses_function_glyphs()) {
@@ -800,7 +801,7 @@ int main(int argc, char **argv) {
 	streaming_screen = lv_obj_create(NULL);
 	time_screen = lv_obj_create(NULL);
 	wireless_screen = lv_obj_create(NULL);
-	audiobooks_screen = lv_obj_create(NULL);
+	stream_screen = lv_obj_create(NULL);
 	ebookpage_screen = lv_obj_create(NULL);
 	browser_screen = lv_obj_create(NULL);
 	morepage_screen = lv_obj_create(NULL);
@@ -900,7 +901,7 @@ int main(int argc, char **argv) {
 	assert(find_label(glassbgpage_screen, tr("glassbg_default")));
 
 	assert(!main_menu_books());
-	assert(find_label(lv_obj_get_child(grid, 3), tr("audiobooks")));
+	assert(find_label(lv_obj_get_child(grid, 3), tr("stream")));
 	// Which edge each sheet is pulled from is a choice, and the old arrangement is
 	// the default: nothing moves under anyone's thumb because of an update.
 	assert(!gestures_stock());
@@ -935,7 +936,7 @@ int main(int argc, char **argv) {
 	lv_obj_set_state(books_toggle, LV_STATE_CHECKED, false);
 	lv_obj_send_event(books_toggle, LV_EVENT_VALUE_CHANGED, NULL);
 	assert(!main_menu_books());
-	assert(find_label(lv_obj_get_child(grid, 3), tr("audiobooks")));
+	assert(find_label(lv_obj_get_child(grid, 3), tr("stream")));
 
 	assert(!main_menu_browse());
 	assert(find_label(lv_obj_get_child(grid, 0), tr("music")));
@@ -1449,7 +1450,7 @@ int main(int argc, char **argv) {
 	assert(lang_set("English"));
 	assert(strcmp(lv_label_get_text(music_label), tr("music")) == 0);
 	lv_obj_t *destinations[] = {music_screen, time_screen, wireless_screen,
-		audiobooks_screen, morepage_screen, settings_screen};
+		stream_screen, morepage_screen, settings_screen};
 	for (int i = 0; i < 6; i++) {
 		lv_obj_send_event(lv_obj_get_child(grid, i), LV_EVENT_CLICKED, NULL);
 		assert(lv_screen_active() == destinations[i]);

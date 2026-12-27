@@ -8,7 +8,6 @@
 
 #include "src/gui/board_profile.h"
 #include "src/gui/fonts/fonts.h"
-#include "src/gui/library/audiobooks.h"
 #include "src/gui/library/browser.h"
 #include "src/gui/ebook/ebookpage.h"
 #include "src/gui/library/music.h"
@@ -22,6 +21,7 @@
 #include "src/gui/settings/settings.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/streaming/streampage.h"
 #include "src/gui/time/time_icon.h"
 #include "src/gui/time/timepage.h"
 #include "src/system/streaming/podcast.h"
@@ -80,7 +80,7 @@ static const lv_image_dsc_t *const NORMAL_MENU_ICONS[6] = {
 	&icon_menu_music,
 	&icon_time_menu,
 	&icon_menu_wireless,
-	&icon_menu_audiobooks,
+	&icon_stream_menu,
 	&icon_menu_more,
 	&icon_menu_settings,
 };
@@ -89,7 +89,7 @@ static const lv_image_dsc_t *const TOKYO_MENU_ICONS[6] = {
 	&icon_music2,           // Music
 	&icon_time_glyph,       // Time
 	&icon_wifi_high,        // Wireless
-	&icon_files_audiobook,  // Audiobooks
+	&icon_radio_player,     // Stream
 	&icon_ellipsis_vertical, // More
 	&icon_music_settings,   // Settings
 };
@@ -151,9 +151,9 @@ int main_menu_icon_scale(void) {
  return LV_MAX(60, LV_MIN(110, value));
 }
 
-// Whether the EPUB shelf (Books) takes the Audiobooks slot on the home screen.
+// Whether the EPUB shelf (Books) takes the Stream slot on the home screen.
 // Only while the books module is on: with it switched off the shelf was never
-// built, so the slot goes back to Audiobooks rather than opening a blank page.
+// built, so the slot goes back to Stream rather than opening a blank page.
 // The stored choice is kept, and comes back with the module.
 bool main_menu_books(void) { return addons_enabled("ebook") && config_get_bool("ui", "home_books", false); }
 bool main_menu_browse(void) { return config_get_bool("ui", "home_browse", false); }
@@ -186,7 +186,7 @@ static void open_home_music(void) {
 	}
 }
 
-static void open_home_library(void) {
+static void open_home_stream(void) {
 	if (main_menu_books()) {
 		if (!gui_card_available()) {
 			gui_notify_no_card();
@@ -194,7 +194,7 @@ static void open_home_library(void) {
 		}
 		ebookpage_open();
 	} else {
-		audiobooks_open();
+		switch_screen(stream_screen);
 	}
 }
 
@@ -213,7 +213,7 @@ static void main_menu_refresh_tiles(void) {
 	bool browse = main_menu_browse();
 	gridpage_set_tile(menu_grid, 0, browse ? &icon_menu_explorer : &icon_menu_music,
 					 browse ? "music_browse" : "music");
-	gridpage_set_tile(menu_grid, 3, books ? &icon_menu_books : &icon_menu_audiobooks, books ? "books" : "audiobooks");
+	gridpage_set_tile(menu_grid, 3, books ? &icon_menu_books : &icon_stream_menu, books ? "books" : "stream");
 	bool horizontal = compact && tokyo && !icons_only;
 	for (int i = 0; i < 6; i++) {
 		lv_obj_t *tile = lv_obj_get_child(menu_grid, i);
@@ -238,13 +238,15 @@ static void main_menu_refresh_tiles(void) {
 		if (i == 3 && books) source = glyphs ? &icon_files_book : &icon_menu_books;
 		// Time (tile 1) has one drawing for this, large enough to be scaled down.
 		if (icons_only && glyphs && i == 1) source = &icon_time_glyph_large;
-		if (icons_only && i != 1 && !theme_icon_has_art(source) && !(i == 0 && browse) && !(i == 3 && books)) {
+		if (icons_only && i != 1 && (i != 3 || glyphs) && !theme_icon_has_art(source) && !(i == 0 && browse) && !(i == 3 && books)) {
 			// Use art pre-rasterized at the final pixel size, not stretched
 			// toolbar glyphs or colored art filtered for a second time.
 			// Matching source/layout sizes also avoids LVGL's fractional image
 			// transform and its extra edge interpolation. Other menus and the
 			// labeled layout continue to use their original sources and sizes.
-			const lv_image_dsc_t *native = main_menu_icon_native(i, glyphs, icon_size);
+			// Stream (tile 3) has one coloured drawing, as Time does, and wears the
+			// streaming glyph, which is the set's second.
+			const lv_image_dsc_t *native = main_menu_icon_native(i == 3 ? 1 : i, glyphs, icon_size);
 			if (native) {
 				source = native;
 			}
@@ -525,7 +527,7 @@ void main_menu_init(gui_config_t *cfg) {
 		{"music", &icon_menu_music, NULL, open_home_music},
 		{"time", &icon_time_menu, &time_screen, NULL},
 		{"wireless", &icon_menu_wireless, &wireless_screen, NULL},
-		{"audiobooks", &icon_menu_audiobooks, NULL, open_home_library},
+		{"stream", &icon_stream_menu, NULL, open_home_stream},
 		// The door to the More page, which holds the DAC and anything else
 		// that does not fit. The main menu has exactly six tiles, and one of
 		// them has to be able to keep growing.

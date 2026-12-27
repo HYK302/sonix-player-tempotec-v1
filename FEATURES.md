@@ -348,6 +348,16 @@ a self-signed certificate), and HLS.
   in vertical mode they move one screen at a time and cross chapter boundaries
   at the ends. Play/Pause and volume remain available for background audio.
 
+## Stream
+
+**Stream** takes the place of **Audiobooks** on the main menu: a short list of live stations built into
+the player, one press to listen. Without Wi-Fi the page leads to its settings instead.
+
+- **Classical** - The Classical Station (WCPE), MP3 at 128 kbps.
+- Play/pause stops the station and connects again. A live broadcast has no position to go back to.
+- More stations are one line each in `STATIONS`, in `src/gui/streaming/streampage.c`.
+- The audiobook pages have no way in from the menus in this build. Their code is still in the source.
+
 ## Time
 
 **Time** takes the place of **Streaming** on the main menu and holds two pages.
@@ -582,7 +592,7 @@ a self-signed certificate), and HLS.
 
 - **Appearance** - dark and light, plus the V1 palettes Tokyo Night, Amber on Black and OLED (true black with no grey cards, white as its accent, and a main menu without the title and tagline); twelve accent colors, clock position, a dynamic tint that borrows the accent's hue for backgrounds and cards, a toggle to show/hide the battery percentage, and **rounded screen corners** (off by default). While they are on, a slider under the switch sets how round: 2 to 20 px in steps of 2, so the shell can read as boxy as the V1 does in the hand. It starts at 16 px, sized to the 2" 240×320 panel's glass, which is what the corners always were; the choice is kept while the corners are off.
 - **Appearance → Browse on home screen** - replaces the Music tile with Browse, opening the card’s file browser at its last browsed folder and scroll position. On first use it opens the remembered local track’s folder when **Remember track** is enabled, otherwise `Music` (or the card root if it is absent). Missing folders fall back safely. The chevron and the root button still walk up to the rest of the card. Off by default; Music remains available when switched off.
-- **Appearance → Show Books on home screen** - replaces the Audiobooks tile with Books, opening the EPUB shelf directly from home. Off by default; Audiobooks remain available when switched off. Switched on, the two swap places in **More** as well: its Books row becomes Audiobooks, so both libraries stay one tap away and neither is listed twice.
+- **Appearance → Show Books on home screen** - replaces the Stream tile with Books, opening the EPUB shelf directly from home. Off by default. Switched on, the two swap places in **More** as well: its Books row becomes Stream, so both stay one tap away and neither is listed twice.
 - **Appearance → Main menu icons only** - optionally hide the six main-menu tile labels and show larger, centered icons. Dedicated native-pixel art avoids stretching small toolbar glyphs or repeatedly filtering the colored illustrations. Applies immediately in every theme and is saved across restarts; other menus, the status bar and the now-playing strip are unchanged. Off by default.
 - **Appearance → Stock gestures** - moves the two sheets to the edges the original firmware pulls them from: Cover Flow down from the top edge of any page, and the control centre up from the bottom of the screen. Off by default, which keeps this player's own arrangement — the control centre pulled down from the status bar, Cover Flow pulled up from the bottom of the main menu — so an update never moves a gesture that is already in the fingers. Both sheets pick the new edges up at the next pull, with no restart; the grip each one is dragged out by moves with them, and the second page of control-centre buttons is turned to the same way in both arrangements, by a swipe or a tap on the dots under the slider.
 - **Appearance → Swipe up to go home** - enables or disables the upward swipe on non-scrolling screens that returns straight to the home screen. On by default, and saved across restarts.

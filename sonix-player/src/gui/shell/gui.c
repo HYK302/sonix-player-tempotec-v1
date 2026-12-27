@@ -92,6 +92,7 @@
 #include "src/gui/shell/switcher.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/settings/timeset.h"
+#include "src/gui/streaming/streampage.h"
 #include "src/gui/time/timepage.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/icons.h"
@@ -744,6 +745,7 @@ void gui_init(gui_config_t *cfg) {
 	details_screen = lv_obj_create(NULL);
 	wireless_screen = lv_obj_create(NULL);
 	streaming_screen = lv_obj_create(NULL);
+	stream_screen = lv_obj_create(NULL);
 	time_screen = lv_obj_create(NULL);
 	timer_screen = lv_obj_create(NULL);
 	alarms_screen = lv_obj_create(NULL);
@@ -820,6 +822,7 @@ void gui_init(gui_config_t *cfg) {
 	if (addons_enabled("radio")) {
 		radiopage_init(cfg);
 	}
+	streampage_init(cfg);
 	dacpage_init(cfg);
 	// After dacpage: the More section points at its pages.
 	if (addons_enabled("gearboy")) {
@@ -941,7 +944,7 @@ void gui_init(gui_config_t *cfg) {
 		// only way out of it.
 		medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, wireless_screen,
 		streaming_screen,		 radiopage_screen,	radiolist_screen,	radiosearch_screen,
-		morepage_screen,		 time_screen,
+		morepage_screen,		 time_screen,		stream_screen,
 	};
 	for (size_t i = 0; i < sizeof(player_swipe_screens) / sizeof(player_swipe_screens[0]); i++) {
 		player_sheet_attach_drag(player_swipe_screens[i], true);
@@ -965,6 +968,7 @@ void gui_init(gui_config_t *cfg) {
 		radiopage_screen,  radiolist_screen, radiosearch_screen,
 		dlna_screen,	   sonixlink_screen,	 morepage_screen,	  gearboypage_screen,
 		petpage_screen,	   time_screen,			 timer_screen,		  alarms_screen,	alarmedit_screen,
+		stream_screen,
 	};
 	for (size_t i = 0; i < sizeof(back_swipe_screens) / sizeof(back_swipe_screens[0]); i++) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);

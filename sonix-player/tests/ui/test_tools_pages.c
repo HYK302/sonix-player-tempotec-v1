@@ -58,7 +58,7 @@
 /* ---- the parts of the shell these pages lean on, substituted ------------- */
 
 lv_obj_t *music_screen, *streaming_screen, *wireless_screen;
-lv_obj_t *audiobooks_screen, *settings_screen, *player_screen;
+lv_obj_t *stream_screen, *settings_screen, *player_screen;
 lv_obj_t *ebookpage_screen, *browser_screen;
 lv_obj_t *dacpage_screen, *gearboypage_screen;
 
@@ -133,7 +133,6 @@ void switch_screen(lv_obj_t *screen) { lv_screen_load(screen); }
 void switch_screen_cb(lv_event_t *e) { switch_screen(lv_event_get_user_data(e)); }
 void ebookpage_open(void) { switch_screen(ebookpage_screen); }
 void filespage_open(void) { switch_screen(browser_screen); }
-void audiobooks_open(void) { switch_screen(audiobooks_screen); }
 /* The real answer (main_menu.c is not linked into this suite): More asks the
  * home menu whether Books took its Audiobooks slot. */
 bool main_menu_books(void) { return config_get_bool("ui", "home_books", false); }
@@ -1472,7 +1471,7 @@ static void check_tapedeck(gui_config_t *cfg) {
 	lv_screen_load(morepage_screen);
 }
 
-static void check_more_audiobooks_option(gui_config_t *cfg) {
+static void check_more_stream_option(gui_config_t *cfg) {
 	// Both shapes: the tiles every board uses and the V1's function-glyph
 	// list, each rebuilt from the same entries.
 	const theme_kind_t shape_themes[] = {THEME_KIND_DARK, THEME_KIND_TOKYO_NIGHT};
@@ -1485,26 +1484,26 @@ static void check_more_audiobooks_option(gui_config_t *cfg) {
 		// Off: More is exactly what it always was.
 		lv_obj_t *shown = morepage_shape(&tiles);
 		assert(has_entry(shown, tr("books")));
-		assert(!has_entry(shown, tr("audiobooks")));
+		assert(!has_entry(shown, tr("stream")));
 
-		// On: Books has moved to the home screen, so More offers the other
-		// library in its place rather than repeating Books.
+		// On: Books has moved to the home screen, so More offers Stream
+		// in its place rather than repeating Books.
 		config_set_bool("ui", "home_books", true);
 		shown = morepage_shape(&tiles);
-		assert(has_entry(shown, tr("audiobooks")));
+		assert(has_entry(shown, tr("stream")));
 		assert(!has_entry(shown, tr("books")));
-		check_within_panel(morepage_screen, cfg, "More with Audiobooks");
+		check_within_panel(morepage_screen, cfg, "More with Stream");
 
 		// And the row opens the section it names.
-		lv_obj_t *entry = entry_with_label(shown, tr("audiobooks"));
+		lv_obj_t *entry = entry_with_label(shown, tr("stream"));
 		assert(entry);
 		lv_obj_send_event(entry, LV_EVENT_CLICKED, NULL);
-		assert(lv_screen_active() == audiobooks_screen);
+		assert(lv_screen_active() == stream_screen);
 
 		// Off again: the row goes away rather than staying as a duplicate.
 		config_set_bool("ui", "home_books", false);
 		shown = morepage_shape(&tiles);
-		assert(!has_entry(shown, tr("audiobooks")));
+		assert(!has_entry(shown, tr("stream")));
 	}
 	theme_set_kind(THEME_KIND_DARK);
 }
@@ -3252,7 +3251,7 @@ int main(int argc, char **argv) {
 	music_screen = lv_obj_create(NULL);
 	streaming_screen = lv_obj_create(NULL);
 	wireless_screen = lv_obj_create(NULL);
-	audiobooks_screen = lv_obj_create(NULL);
+	stream_screen = lv_obj_create(NULL);
 	settings_screen = lv_obj_create(NULL);
 	player_screen = lv_obj_create(NULL);
 	ebookpage_screen = lv_obj_create(NULL);
@@ -3338,7 +3337,7 @@ int main(int argc, char **argv) {
 		check_more_page(&cfg, tag);
 	}
 	theme_set_kind(THEME_KIND_DARK);
-	check_more_audiobooks_option(&cfg);
+	check_more_stream_option(&cfg);
 	check_tapedeck(&cfg);
 
     // Music is the only browser root; unrelated card folders are not shown.

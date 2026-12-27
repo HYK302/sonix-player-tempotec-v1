@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Draw the Time, Timer and Alarm tiles from the streaming tile's artwork.
+"""Draw the Time, Timer, Alarm and Stream tiles from the streaming tile's artwork.
 
     python3 tools/time_icons.py            # writes src/gui/time/time_icon.c
 
 The two overlapping circles are assets/icons/streaming.png as they are; only
 the broadcast symbol in the lighter one is painted out and a clock drawn in its
-place. Timer and Alarm are the same two circles in another hue. Each symbol is
+place. Timer and Alarm are the same two circles in another hue, and Stream is
+the streaming tile whole in violet, beside Time's teal. Each clock symbol is
 also written as a white mask, for the themes that tint their glyphs.
 
 Plain Python: needs neither Pillow nor an SVG renderer.
@@ -179,11 +180,13 @@ def emit(name, img):
 
 def build():
     base = read_png(ROOT / "assets" / "icons" / "streaming.png")
+    stream = recolour(base, 262, .82, 1.18)
     paint_out(base)
     return {
         "icon_time_menu": resize(draw(base, clock), MENU),
         "icon_timer_menu": resize(draw(recolour(base, 28, 1.0, 1.22), timer, 24.0), MENU),
         "icon_alarm_menu": resize(draw(recolour(base, 262, .82, 1.18), alarm, 23.0), MENU),
+        "icon_stream_menu": resize(stream, MENU),
         "icon_time_glyph": mask(clock),
         "icon_time_glyph_large": mask(clock, LARGE),
         "icon_timer_glyph": mask(timer),

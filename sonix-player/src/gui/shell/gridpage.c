@@ -282,6 +282,7 @@ static bool gridpage_tokyo_icon(const char *label, const lv_image_dsc_t **icon, 
 	} icons[] = {
 		{"music", &icon_music2, THEME_SEMANTIC_CYAN},
 		{"streaming", &icon_radio_player, THEME_SEMANTIC_PURPLE},
+		{"stream", &icon_radio_player, THEME_SEMANTIC_AMBER},
 		{"time", &icon_time_glyph, THEME_SEMANTIC_PURPLE},
 		{"timer", &icon_timer_glyph, THEME_SEMANTIC_AMBER},
 		{"alarm", &icon_alarm_glyph, THEME_SEMANTIC_PURPLE},

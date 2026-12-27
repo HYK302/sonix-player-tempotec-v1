@@ -13,7 +13,6 @@
 #include "src/gui/games/game2048.h"
 #include "src/gui/games/snake.h"
 #include "src/gui/gearboy/gearboypage.h"
-#include "src/gui/library/audiobooks.h"
 #include "src/gui/library/filespage.h"
 #include "src/gui/notes/notes.h"
 #include "src/gui/tapedeck/tapedeck.h"
@@ -28,6 +27,8 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/streaming/streampage.h"
+#include "src/gui/time/time_icon.h"
 #include "src/system/addons/addons.h"
 
 lv_obj_t *morepage_screen;
@@ -36,9 +37,9 @@ static lv_obj_t *more_grid;
 static lv_obj_t *more_list;
 static gui_config_t *more_cfg;
 
-// Whether the Audiobooks row is part of More right now, so entering the page
+// Whether the Stream row is part of More right now, so entering the page
 // only rebuilds it when the home-screen choice has changed since it was built.
-static bool more_audiobooks_shown;
+static bool more_stream_shown;
 
 static void more_action_cb(lv_event_t *e) {
 	void (*action)(void) = (void (*)(void))lv_event_get_user_data(e);
@@ -60,8 +61,8 @@ static bool more_tokyo_icon(const char *label, const lv_image_dsc_t **icon, them
 	} else if (strcmp(label, "books") == 0) {
 		*icon = &icon_files_book;
 		*tone = THEME_SEMANTIC_AMBER;
-	} else if (strcmp(label, "audiobooks") == 0) {
-		*icon = &icon_files_audiobook;
+	} else if (strcmp(label, "stream") == 0) {
+		*icon = &icon_radio_player;
 		*tone = THEME_SEMANTIC_AMBER;
 	} else if (strcmp(label, "file_explorer") == 0) {
 		*icon = &icon_folder;
@@ -158,7 +159,7 @@ static void more_list_add_entries(const grid_entry_t *entries, int count) {
 static int more_grid_columns(int count) { return count > 2 * MORE_GRID_ROWS ? 3 : 2; }
 
 // Everything More holds. The array stays constant; more_entries_build() copies
-// it and swaps the library entry for whichever of the two libraries the home
+// it and swaps the Books entry for whichever of Books and Stream the home
 // screen is not showing.
 static const grid_entry_t MORE_ENTRIES[] = {
 	{"dac", &icon_menu_dac, &dacpage_screen, NULL},
@@ -211,11 +212,11 @@ static const grid_entry_t MORE_ENTRIES[] = {
 
 // The page's destinations for the settings in force now.
 //
-// The home screen has one slot for the two libraries: Audiobooks normally, and
+// The home screen has one slot for the two: Stream normally, and
 // Books when Settings -> Appearance hands it over. The same rule applies here,
 // so the two never appear twice in the interface at once: with the option off
 // this page offers Books, exactly as it always has, and with it on Books has
-// moved up to the home screen and this entry becomes the Audiobooks section
+// moved up to the home screen and this entry becomes the Stream page
 // instead. The place, the count and the page's shape are the same either way.
 // Which Plugins switch a More entry belongs to, by the label it is built with.
 // An entry whose switch is off is not offered at all: the page it opens was
@@ -251,10 +252,10 @@ static int more_entries_build(grid_entry_t *out, int max) {
 		}
 		out[count] = MORE_ENTRIES[i];
 		if (books_on_home && strcmp(MORE_ENTRIES[i].label, "books") == 0) {
-			out[count].label = "audiobooks";
-			out[count].icon = &icon_menu_audiobooks;
-			out[count].target = NULL;
-			out[count].action = audiobooks_open;
+			out[count].label = "stream";
+			out[count].icon = &icon_stream_menu;
+			out[count].target = &stream_screen;
+			out[count].action = NULL;
 		}
 		count++;
 	}
@@ -271,7 +272,7 @@ static void more_entries_refresh(void) {
 
 	grid_entry_t entries[MORE_ENTRIES_MAX];
 	int count = more_entries_build(entries, MORE_ENTRIES_MAX);
-	more_audiobooks_shown = main_menu_books();
+	more_stream_shown = main_menu_books();
 
 	if (more_grid) {
 		gridpage_replace_entries(more_grid, more_cfg, entries, count, more_grid_columns(count), MORE_GRID_ROWS);
@@ -287,7 +288,7 @@ static void more_entries_refresh(void) {
 // catch up, and only when the answer has actually changed.
 static void more_screen_loaded_cb(lv_event_t *e) {
 	(void)e;
-	if (more_audiobooks_shown != main_menu_books()) {
+	if (more_stream_shown != main_menu_books()) {
 		more_entries_refresh();
 	}
 }
@@ -307,7 +308,7 @@ void morepage_init(gui_config_t *cfg) {
 
 	grid_entry_t entries[MORE_ENTRIES_MAX];
 	int count = more_entries_build(entries, MORE_ENTRIES_MAX);
-	more_audiobooks_shown = main_menu_books();
+	more_stream_shown = main_menu_books();
 
 	// Dark and Light retain the established two-column grid. Tokyo Night uses a
 	// compact, single-column list whose rows share the Settings list styling.
