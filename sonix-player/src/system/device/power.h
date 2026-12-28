@@ -183,6 +183,17 @@ void power_set_wake_hook(bool (*cb)(void));
 // Offered every short press of the power button before the screen follows it;
 // returning true means the press was for the callback (a ringing alarm).
 void power_set_button_hook(bool (*cb)(void));
+
+// The dock: something that takes the screen over, dimmed, instead of letting it
+// go dark, for as long as the cable is in (the charging clock). hook(true) is
+// offered the moment the idle timeout would have switched the screen off, and
+// returns false to let it; hook(false) says it is over, whoever ended it. The
+// cable coming out and the power button switch the screen off as usual.
+void power_set_dock_hook(bool (*hook)(bool show));
+void power_undock(void);		 // back to the page underneath, at full brightness
+void power_dock_dim(bool dimmed); // false while something over it wants to be seen
+bool power_is_docked(void);
+
 // Queue a power-button action. The physical key reader posts this on key-down
 // for a dark-screen wake (and consumes key-up); otherwise short presses post
 // on release. A volume chord already held still takes precedence. Touch wake uses the same queue.

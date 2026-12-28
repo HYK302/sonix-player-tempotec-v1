@@ -398,6 +398,96 @@ static void test_screensaver_idle_timeout(void) {
 	assert(input_idle_ms(test_ms) == 0);
 }
 
+// The dock: dim instead of dark for as long as the cable is in.
+static bool dock_agrees, dock_up;
+static int dock_ends;
+static bool dock_hook(bool show) {
+	if (show) return dock_up = dock_agrees;
+	dock_up = false;
+	dock_ends++;
+	return false;
+}
+
+static void test_dock(void) {
+	start_power(60, 60, 100, 0, true);
+	g_cfg.screen_off_enabled = true;
+	g_cfg.screen_off_timeout_ms = 30000;
+	power_set_dock_hook(dock_hook);
+
+	// No cable, or nothing to show: dark, as ever. A held screen is left alone.
+	dock_agrees = true;
+	screen_idle_tick(30000, false);
+	assert_dark(true);
+	power_screen_on();
+	dock_agrees = false;
+	screen_idle_tick(30000, true);
+	assert_dark(true);
+	power_screen_on();
+	dock_agrees = true;
+	screen_idle_tick(29999, true);
+	power_hold_screen_on(true);
+	screen_idle_tick(30000, true);
+	assert(!power_is_docked() && !dock_up && g_hw_brightness == 60);
+	power_hold_screen_on(false);
+
+	// Docked: the lowest level the sliders offer, however long nobody touches it,
+	// and the user's own level untouched and back afterwards.
+	screen_idle_tick(30000, true);
+	assert(power_is_docked() && dock_up && power_screen_is_on() && g_hw_brightness == 5);
+	for (int i = 0; i < 50; i++) screen_idle_tick(999999, true);
+	assert(power_is_docked() && power_get_brightness() == 60);
+	power_set_brightness(70);
+	assert(g_hw_brightness == 5);
+	power_dock_dim(false);
+	assert(g_hw_brightness == 70);
+	power_dock_dim(true);
+	assert(g_hw_brightness == 5);
+	power_undock();
+	assert(!power_is_docked() && !dock_up && dock_ends == 1 && g_hw_brightness == 70 && input_idle_ms(test_ms) == 0);
+	power_undock();
+	power_dock_dim(false);
+	assert(dock_ends == 1);
+
+	// The power button, and the wake after it.
+	screen_idle_tick(30000, true);
+	power_toggle_screen();
+	assert_dark(true);
+	assert(!power_is_docked() && dock_ends == 2);
+	power_toggle_screen();
+	assert(g_hw_brightness == 70 && !power_is_docked());
+
+	// The cable: one odd reading is not enough, a second of them is.
+	screen_idle_tick(30000, true);
+	screen_idle_tick(0, false);
+	screen_idle_tick(0, true);
+	for (int i = 0; i < DOCK_UNPLUG_TICKS - 1; i++) screen_idle_tick(0, false);
+	assert(power_is_docked());
+	screen_idle_tick(0, false);
+	assert_dark(true);
+	assert(dock_ends == 3);
+	power_screen_on();
+
+	// Out while something rings over it: back to the page, lit.
+	screen_idle_tick(30000, true);
+	power_dock_dim(false);
+	for (int i = 0; i < DOCK_UNPLUG_TICKS; i++) screen_idle_tick(0, false);
+	assert(power_screen_is_on() && !power_is_docked() && g_hw_brightness == 70 && dock_ends == 4);
+
+	// Something that has to be read, the power menu for one, ends it too.
+	screen_idle_tick(30000, true);
+	power_hold_screen_on(true);
+	assert(!power_is_docked() && g_hw_brightness == 70);
+	power_hold_screen_on(false);
+
+	// Never brighter than what the user has.
+	power_set_brightness(3);
+	screen_idle_tick(30000, true);
+	assert(power_is_docked() && g_hw_brightness == 3);
+	power_undock();
+	assert_safe_writes(100);
+	power_set_dock_hook(NULL);
+}
+
 static void test_charging_screen(void) {
 	start_power(100, 60, 100, 0, true);
 	assert(screen_brightness() == 99);
@@ -444,6 +534,7 @@ int main(void) {
 	test_wake_cycles();
 	test_screen_off_during_capture();
 	test_screensaver_idle_timeout();
+	test_dock();
 	test_charging_screen();
 	assert(power_sound_calls == 0); // screen, wake and charging transitions are not power events
 	lv_timer_delete(g_power_timer);

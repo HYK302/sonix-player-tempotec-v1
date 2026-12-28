@@ -254,4 +254,28 @@ long alarmclock_seconds_until_next(void) {
 	return best < 0 ? -1 : (long)(best / 1000);
 }
 
+long alarmclock_next_alarm(int *hour, int *minute) {
+	if (!clock_is_set()) {
+		return -1;
+	}
+	time_t now = time(NULL), best = (time_t)-1;
+	if (snooze_due_ms) {
+		int64_t left = snooze_due_ms - boot_ms();
+		best = now + (time_t)(left > 0 ? left / 1000 : 0);
+	}
+	for (int i = 0; i < alarm_count; i++) {
+		time_t at = alarms[i].enabled ? next_at(&alarms[i], now) : (time_t)-1;
+		if (at != (time_t)-1 && (best == (time_t)-1 || at < best)) {
+			best = at;
+		}
+	}
+	struct tm t;
+	if (best == (time_t)-1 || !localtime_r(&best, &t)) {
+		return -1;
+	}
+	*hour = t.tm_hour;
+	*minute = t.tm_min;
+	return (long)(best - now);
+}
+
 bool alarmclock_pending(void) { return alarmclock_seconds_until_next() >= 0; }

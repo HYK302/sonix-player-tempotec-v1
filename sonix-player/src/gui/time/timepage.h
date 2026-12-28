@@ -14,5 +14,6 @@ extern lv_obj_t *alarmedit_screen;
 
 void timepage_init(gui_config_t *cfg);
 void timepage_ring_init(gui_config_t *cfg); // after the other top-layer chrome
+bool timepage_ring_showing(void);			  // the card is up, ringing or left unanswered
 
 #endif /* TIMEPAGE_H */

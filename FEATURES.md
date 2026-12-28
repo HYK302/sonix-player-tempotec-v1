@@ -385,6 +385,12 @@ the player, one press to listen. Without Wi-Fi the page leads to its settings in
   is only the card.
 - **Standby** - the player wakes itself for the next alarm or the end of the timer. While a timer runs
   or an alarm is on, automatic power-off waits. An alarm cannot ring once the player is switched off.
+- **Clock while charging** - with the cable in, an analogue clock with a gliding second hand comes up
+  when the screen would have switched off. It lies on its side, for a player standing with its port to the
+  right, at the lowest brightness. The date, the battery and an alarm due within a day stand around it.
+  A touch goes back to the page underneath; the power button and pulling the cable switch the screen off.
+  An alarm rings over it at the usual brightness. The switch is in **Settings → Screen**, on by default.
+  With **Screen off** set to never, or before the date and time are set, it does not appear.
 
 ## Tools
 

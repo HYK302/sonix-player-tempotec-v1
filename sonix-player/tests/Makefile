@@ -1421,6 +1421,23 @@ timepage-ui: $(BUILD)/test_timepage
 $(BUILD)/test_timepage: $(TIMEPAGE_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
+# The charging clock: which way round it lies, the sweep and the texts.
+.PHONY: chargeclock-ui
+CHARGECLOCK_UI_SRC = $(ROOT)/tests/ui/test_chargeclock.c $(ROOT)/src/gui/time/datetext.c \
+                     $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/board_profile.c \
+                     $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c \
+                     $(ROOT)/tests/ui/glassbg_stub.c
+CHARGECLOCK_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(CHARGECLOCK_UI_SRC)) \
+                     $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
+
+$(BUILD)/ui/tests/ui/test_chargeclock.o: UI_CFLAGS += -Wno-missing-field-initializers
+
+chargeclock-ui: $(BUILD)/test_chargeclock
+	$(BUILD)/test_chargeclock ../../sonix-packer/assets/V1/usr/resource/sonix/language
+
+$(BUILD)/test_chargeclock: $(CHARGECLOCK_UI_OBJ)
+	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
+
 # The Stream page: its stations, and what it says without a network.
 .PHONY: streampage-ui
 STREAMPAGE_UI_SRC = $(ROOT)/tests/ui/test_streampage.c $(ROOT)/src/gui/streaming/streampage.c \

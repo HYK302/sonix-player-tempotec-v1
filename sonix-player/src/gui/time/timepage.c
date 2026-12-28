@@ -12,6 +12,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/gui/time/datetext.h"
 #include "src/gui/time/time_icon.h"
+#include "src/gui/time/chargeclock.h"
 #include "src/gui/video/videoplayer_ui.h"
 #include "src/system/audio/alarmsound.h"
 #include "src/system/core/lang.h"
@@ -513,6 +514,7 @@ static void ring_quiet(void) {
 	if (ringing) {
 		ringing = false;
 		alarmsound_stop();
+		power_dock_dim(true);
 		power_notify_activity(); // the full screen timeout from here
 		lv_display_trigger_activity(lv_display_get_default());
 	}
@@ -525,7 +527,9 @@ static void ring_close(bool snooze) {
 	}
 	if (!lv_obj_is_hidden(veil)) {
 		lv_obj_set_hidden(veil, true);
-		videoplayer_ui_resume();
+		if (!chargeclock_is_visible()) {
+			videoplayer_ui_resume();
+		}
 	}
 }
 
@@ -566,6 +570,7 @@ static void ring_open(alarmclock_event_t event) {
 	videoplayer_ui_suspend(); // a video is drawn over everything LVGL draws
 	lv_obj_set_hidden(veil, false);
 	power_screen_on();
+	power_dock_dim(false); // over the charging clock: at the usual brightness while it rings
 	lv_obj_move_foreground(veil); // over the screensaver that the wake brought up
 	theme_glass_dialog(ring_card);
 
@@ -597,6 +602,7 @@ static void ring_tick_cb(lv_timer_t *t) {
 }
 
 static void veil_cb(lv_event_t *e) { (void)e; }
+bool timepage_ring_showing(void) { return veil && !lv_obj_is_hidden(veil); }
 
 void timepage_ring_init(gui_config_t *cfg) {
 	veil = lv_obj_create(lv_layer_top());

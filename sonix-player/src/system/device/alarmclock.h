@@ -52,4 +52,8 @@ void alarmclock_snooze(int hour, int minute, int minutes);
 bool alarmclock_pending(void);
 long alarmclock_seconds_until_next(void);
 
+// The next alarm, the timer left out, a snoozed one at the time it rings again:
+// in how many seconds, and at what o'clock. -1 when there is none.
+long alarmclock_next_alarm(int *hour, int *minute);
+
 #endif /* ALARMCLOCK_H */

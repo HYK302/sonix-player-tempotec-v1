@@ -28,6 +28,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/gui/settings/timeset.h"
 #include "src/gui/shell/topbar.h"
+#include "src/gui/time/chargeclock.h"
 #include "src/gui/shell/volumereadout.h"
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/addons/addons.h"
@@ -109,6 +110,7 @@ static const struct {
 };
 static lv_obj_t *screensaver_layer_pills[sizeof(viz_layers) / sizeof(viz_layers[0])];
 static lv_obj_t *rotate_switch;
+static lv_obj_t *charge_clock_switch;
 
 static void doubletap_toggle_cb(lv_event_t *e) {
 	(void)e;
@@ -260,6 +262,11 @@ static void rotate_toggle_cb(lv_event_t *e) {
 	if (on && !display_rotation_supported()) {
 		gui_notify_popup("settings_rotation_unavailable");
 	}
+}
+
+static void charge_clock_toggle_cb(lv_event_t *e) {
+	(void)e;
+	chargeclock_set_enabled(lv_obj_has_state(charge_clock_switch, LV_STATE_CHECKED));
 }
 
 // The lowest level offered. The stock player never writes below 5 of its
@@ -551,6 +558,18 @@ static void build_screen_page(gui_config_t *cfg) {
 					   screen_off_changed_cb);
 	lv_slider_set_value(screen_off_slider, screen_off_index(), LV_ANIM_OFF);
 	lv_label_set_text(screen_off_value, tr(SCREEN_OFF[screen_off_index()].label));
+
+	// What the timeout above brings instead of a dark screen, with the cable in.
+	settingsrow_toggle(container, "charge_clock", &charge_clock_switch, charge_clock_toggle_cb);
+	if (chargeclock_get_enabled()) {
+		lv_obj_add_state(charge_clock_switch, LV_STATE_CHECKED);
+	}
+	lv_obj_t *charge_clock_note = lv_label_create(container);
+	lv_label_set_long_mode(charge_clock_note, LV_LABEL_LONG_WRAP);
+	lv_obj_set_width(charge_clock_note, lv_pct(100));
+	lv_obj_add_style(charge_clock_note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_font(charge_clock_note, &font_ui_22, 0);
+	lv_label_set_text(charge_clock_note, tr("charge_clock_note"));
 
 	// Double-tap to wake: the touch controller's gesture mode. With the
 	// screen off, two taps light it back up -- the way the stock player's

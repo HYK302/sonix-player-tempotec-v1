@@ -93,6 +93,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/settings/timeset.h"
 #include "src/gui/streaming/streampage.h"
+#include "src/gui/time/chargeclock.h"
 #include "src/gui/time/timepage.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/icons.h"
@@ -1063,6 +1064,8 @@ void gui_init(gui_config_t *cfg) {
 	// is also used for manual fallback, and its LVGL polling timer is ready if
 	// the user chooses that route.
 	timeset_init(cfg);
+
+	chargeclock_init(cfg);
 
 	// After every other card and panel of the top layer: it rings over them all.
 	timepage_ring_init(cfg);

@@ -1833,12 +1833,90 @@ static bool (*g_button_hook)(void);
 void power_set_wake_hook(bool (*cb)(void)) { g_wake_hook = cb; }
 void power_set_button_hook(bool (*cb)(void)) { g_button_hook = cb; }
 
+// ---------------------------------------------------------------------------
+// The dock (see power.h). The user's brightness stays in g_cfg.brightness all
+// along: only what is written to the backlight changes.
+// ---------------------------------------------------------------------------
+
+#define DOCK_UNPLUG_TICKS 4 // a second without the cable, not one odd reading
+
+static bool (*g_dock_hook)(bool show);
+static bool g_docked;
+static bool g_dock_dimmed;
+static int g_dock_no_cable;
+
+void power_set_dock_hook(bool (*hook)(bool show)) { g_dock_hook = hook; }
+bool power_is_docked(void) { return g_docked; }
+
+static long lit_level(void) {
+	long low = power_get_min_brightness();
+	return g_docked && g_dock_dimmed && g_cfg.brightness > low ? low : g_cfg.brightness;
+}
+
+void power_dock_dim(bool dimmed) {
+	if (g_docked && g_screen_on && dimmed != g_dock_dimmed) {
+		g_dock_dimmed = dimmed;
+		backlight_write(lit_level());
+	}
+}
+
+void power_undock(void) {
+	if (!g_docked) {
+		return;
+	}
+	g_docked = false;
+	g_dock_hook(false);
+	if (g_screen_on) {
+		backlight_write(g_cfg.brightness);
+	}
+	power_notify_activity();
+	lv_display_trigger_activity(g_disp);
+}
+
+// The idle timeout, and the end of a dock whose cable has come out.
+static void screen_idle_tick(uint32_t input_idle, bool usb_now) {
+	if (!g_screen_on) {
+		return;
+	}
+	if (g_docked) {
+		g_dock_no_cable = usb_now ? 0 : g_dock_no_cable + 1;
+		if (g_dock_no_cable < DOCK_UNPLUG_TICKS) {
+			return;
+		}
+		if (g_dock_dimmed) {
+			power_screen_off();
+		} else {
+			power_undock(); // an alarm is ringing over it: that stays to be seen
+		}
+		return;
+	}
+	if (!g_cfg.screen_off_enabled || g_screen_on_hold || input_idle < g_cfg.screen_off_timeout_ms) {
+		return;
+	}
+	if (usb_now && g_dock_hook && g_dock_hook(true)) {
+		g_docked = true;
+		g_dock_dimmed = true;
+		g_dock_no_cable = 0;
+		fade_to(lit_level());
+		return;
+	}
+	// Say why. A screen that goes dark on its own is indistinguishable
+	// from a crash unless the log records that it was the idle timer.
+	printf("power: screen off after %u ms without input (timeout %u ms)\n", input_idle,
+		   g_cfg.screen_off_timeout_ms);
+	power_screen_off();
+}
+
 void power_screen_off(void) {
 	waveform_set_screen_on(false); // told, but not a reason to stop -- see waveform.h
 	if (!g_screen_on) {
 		return;
 	}
 	g_screen_on = false;
+	if (g_docked) {
+		g_docked = false;
+		g_dock_hook(false);
+	}
 	// A level check belongs to the visible meter. An explicit recording can
 	// keep running in a pocket even when the backlight times out.
 	tape_rec_status_t tape;
@@ -2368,14 +2446,7 @@ static void power_timer_cb(lv_timer_t *timer) {
 	uint32_t off_idle_wall = boottime_ms() - g_last_active_boot_ms;
 
 	// 4. auto screen-off after the configured input-idle timeout
-	if (g_screen_on && g_cfg.screen_off_enabled && !g_screen_on_hold &&
-		input_idle >= g_cfg.screen_off_timeout_ms) {
-		// Say why. A screen that goes dark on its own is indistinguishable
-		// from a crash unless the log records that it was the idle timer.
-		printf("power: screen off after %u ms without input (timeout %u ms)\n", input_idle,
-			   g_cfg.screen_off_timeout_ms);
-		power_screen_off();
-	}
+	screen_idle_tick(input_idle, usb_now);
 
 	// 4a-ter-pre. the panel a warning woke, once it has been read
 	low_battery_wake_expire(now, input_idle);
@@ -2464,7 +2535,7 @@ void power_set_brightness(long value) {
 	}
 	g_cfg.brightness = value;
 	if (g_screen_on) {
-		backlight_write(value); // instant (no fade) for a live settings adjustment
+		backlight_write(lit_level()); // instant (no fade) for a live settings adjustment
 	}
 }
 
@@ -2473,6 +2544,9 @@ long power_get_max_brightness(void) { return brightness_max(); }
 
 void power_hold_screen_on(bool hold) {
 	g_screen_on_hold = hold;
+	if (hold) {
+		power_undock(); // the power menu, for one: to be read, so not dimmed
+	}
 	if (!hold) {
 		// The hold was released after minutes of untouched screen (a library
 		// scan, the power menu): without resetting the idle clocks here the
