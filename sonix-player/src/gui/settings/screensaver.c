@@ -862,18 +862,23 @@ static void draw_framed(const lv_image_dsc_t *backdrop) {
 	}
 
 	if (pic) {
-		// One pixel to one, or smaller -- never larger. The copy made here is
-		// already the frame's size, or smaller when the file's picture is,
-		// and that is drawn as it is. The player's sleeve can be a few pixels
-		// short of the frame (156 against 160 on the V1), which is left as it
-		// is for the moment it is up, or larger (the 480 px sleeve of the
-		// regular panels), which is brought down to fit.
+		// The copy made here is already the frame's size, or smaller when the
+		// file's picture is, and is drawn as it is, one pixel to one. The
+		// player's sleeve can be larger (480 px on the regular panels) and is
+		// brought down to fit, or a few pixels short of the frame (156 against
+		// 160 on the V1): that is stretched over them for the moment it is up,
+		// or the cover would be seen to grow when the copy takes its place.
 		int w = (int)pic->header.w, h = (int)pic->header.h;
 		int32_t scale = LV_SCALE_NONE;
 		if (w > frame_side || h > frame_side) {
 			int32_t by_w = (LV_SCALE_NONE * frame_side) / w;
 			int32_t by_h = (LV_SCALE_NONE * frame_side) / h;
 			scale = by_w < by_h ? by_w : by_h;
+		} else if (pic != &frame_pic.dsc) {
+			int longer = w > h ? w : h;
+			if (longer * 10 >= frame_side * 9) {
+				scale = (LV_SCALE_NONE * frame_side + longer - 1) / longer; // up, to reach the edge
+			}
 		}
 		// The frame is the picture's drawn size, so its rounded corners are
 		// the picture's corners. Rounded down: a frame a pixel smaller than a
