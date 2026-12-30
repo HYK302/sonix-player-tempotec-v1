@@ -95,6 +95,7 @@
 #include "src/gui/streaming/streampage.h"
 #include "src/gui/time/chargeclock.h"
 #include "src/gui/time/timepage.h"
+#include "src/gui/weather/weatherpage.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/iconset.h"
@@ -751,6 +752,8 @@ void gui_init(gui_config_t *cfg) {
 	timer_screen = lv_obj_create(NULL);
 	alarms_screen = lv_obj_create(NULL);
 	alarmedit_screen = lv_obj_create(NULL);
+	weather_screen = lv_obj_create(NULL);
+	weathercity_screen = lv_obj_create(NULL);
 	radiopage_screen = lv_obj_create(NULL);
 	dacpage_screen = lv_obj_create(NULL);
 	radiolist_screen = lv_obj_create(NULL);
@@ -877,6 +880,7 @@ void gui_init(gui_config_t *cfg) {
 	if (addons_enabled("tapedeck")) {
 		tapedeck_init(cfg);
 	}
+	weatherpage_init(cfg);
 	morepage_init(cfg);
 	textview_init(cfg); // before filespage: a text file tapped there opens here
 	pictureview_init(cfg); // likewise, for JPEG and PNG pictures
@@ -945,7 +949,7 @@ void gui_init(gui_config_t *cfg) {
 		// only way out of it.
 		medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, wireless_screen,
 		streaming_screen,		 radiopage_screen,	radiolist_screen,	radiosearch_screen,
-		morepage_screen,		 time_screen,		stream_screen,
+		morepage_screen,		 time_screen,		stream_screen,		weather_screen,
 	};
 	for (size_t i = 0; i < sizeof(player_swipe_screens) / sizeof(player_swipe_screens[0]); i++) {
 		player_sheet_attach_drag(player_swipe_screens[i], true);
@@ -969,7 +973,7 @@ void gui_init(gui_config_t *cfg) {
 		radiopage_screen,  radiolist_screen, radiosearch_screen,
 		dlna_screen,	   sonixlink_screen,	 morepage_screen,	  gearboypage_screen,
 		petpage_screen,	   time_screen,			 timer_screen,		  alarms_screen,	alarmedit_screen,
-		stream_screen,
+		stream_screen,	   weather_screen,
 	};
 	for (size_t i = 0; i < sizeof(back_swipe_screens) / sizeof(back_swipe_screens[0]); i++) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);

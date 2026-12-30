@@ -387,10 +387,23 @@ the player, one press to listen. Without Wi-Fi the page leads to its settings in
   or an alarm is on, automatic power-off waits. An alarm cannot ring once the player is switched off.
 - **Clock while charging** - with the cable in, an analogue clock with a gliding second hand comes up
   when the screen would have switched off. It lies on its side, for a player standing with its port to the
-  right, at the lowest brightness. The date, the battery and an alarm due within a day stand around it.
+  right, at the lowest brightness, all of it in the accent of the theme. The date, the battery, an alarm due within a day and the weather stand around it.
+  The weather is that of the place chosen in **More → Weather**, over Wi-Fi; without news for an hour it goes.
   A touch goes back to the page underneath; the power button and pulling the cable switch the screen off.
   An alarm rings over it at the usual brightness. The switch is in **Settings → Screen**, on by default.
   With **Screen off** set to never, or before the date and time are set, it does not appear.
+
+## Weather
+
+**More → Weather** shows the weather now and for five days for one place: temperature in °C, what it feels
+like, humidity, wind, and each day's lowest, highest and chance of rain.
+
+- **Choosing the place** - the first visit asks for it, and the magnifier in the corner changes it. Type a
+  town's name in Latin letters and pick it from the list. It is remembered.
+- It needs Wi-Fi. The figures are asked for when the page opens and again once they are 15 minutes old, never
+  while the page is closed, the charging clock apart.
+- The data comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0), free for non-commercial use without an
+  account. The place's coordinates and the name typed are sent to it, nothing else.
 
 ## Tools
 

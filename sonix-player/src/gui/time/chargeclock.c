@@ -15,6 +15,7 @@
 #include "src/gui/time/datetext.h"
 #include "src/gui/time/timepage.h"
 #include "src/gui/video/videoplayer_ui.h"
+#include "src/gui/weather/weatherpage.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/alarmclock.h"
@@ -40,11 +41,13 @@
 #define SLOW_S 5	  // and the hour and minute hands moved this often
 
 #define COLOR_GROUND lv_color_hex(0x111417)
-#define COLOR_HANDS lv_color_hex(0xe6ead8)
-#define COLOR_MARKS lv_color_hex(0xc9d0c2)
-#define COLOR_TICKS lv_color_hex(0x7f877f)
-#define COLOR_DATE lv_color_hex(0xb4beaf)
-#define COLOR_QUIET lv_color_hex(0x8b938b)
+
+// Everything on it is the theme's accent, brighter or dimmer. In percent.
+#define COLOR_HANDS shade(100)
+#define COLOR_MARKS shade(85)
+#define COLOR_TICKS shade(45)
+#define COLOR_DATE shade(75)
+#define COLOR_QUIET shade(50)
 
 static lv_obj_t *root;	  // on the top layer, over whatever page is open
 static lv_obj_t *picture; // shows `frame`; there only while the clock is
@@ -52,7 +55,7 @@ static lv_draw_buf_t *face, *frame;
 static lv_timer_t *sweep_timer;
 
 static lv_obj_t *stage; // a screen that is never loaded: the texts, upright
-static lv_obj_t *sheet, *date_label, *percent_label, *alarm_label, *state_label, *numbers[12];
+static lv_obj_t *sheet, *date_label, *percent_label, *alarm_label, *weather_label, *numbers[12];
 
 static int wide, high; // the picture as it is looked at: 320 x 240
 static float unit;	   // one pixel of that size
@@ -60,7 +63,8 @@ static float mid_x, mid_y, dial_r;
 static bool turned; // "Rotate screen" turns the whole panel, so this turns back
 
 typedef struct {
-	char date[96], date_short[64], percent[8], alarm[64], state[64];
+	char date[64], percent[8], alarm[64], weather[16];
+	const lv_image_dsc_t *weather_picture; // NULL: nothing to tell
 	int level; // of the battery, -1 unknown
 	bool charging;
 } facts_t;
@@ -68,6 +72,10 @@ static facts_t shown;
 static uint32_t facts_at;
 static int slow_shown;
 static lv_area_t second_box;
+
+static lv_color_t shade(int percent) {
+	return lv_color_mix(theme()->accent, COLOR_GROUND, (uint8_t)(percent * 255 / 100));
+}
 
 // ---------------------------------------------------------------------------
 // Pixels. Coordinates are those of the picture; the turn happens in pixel().
@@ -201,15 +209,14 @@ static void paint_frame(const hands_t *h, const lv_area_t *box) {
 		}
 	}
 	float ax, ay, bx, by;
-	lv_color_t accent = theme()->accent;
 	on_dial(h->hour, 0.50f * dial_r, &bx, &by);
 	line(frame, box, mid_x, mid_y, bx, by, 5.5f * unit, COLOR_HANDS);
 	on_dial(h->minute, 0.76f * dial_r, &bx, &by);
 	line(frame, box, mid_x, mid_y, bx, by, 4.0f * unit, COLOR_HANDS);
 	line(frame, box, mid_x, mid_y, mid_x, mid_y, 11.0f * unit, COLOR_HANDS);
 	second_ends(h, &ax, &ay, &bx, &by);
-	line(frame, box, ax, ay, bx, by, 1.6f * unit, accent);
-	line(frame, box, mid_x, mid_y, mid_x, mid_y, 6.0f * unit, accent);
+	line(frame, box, ax, ay, bx, by, 1.6f * unit, COLOR_HANDS);
+	line(frame, box, mid_x, mid_y, mid_x, mid_y, 4.0f * unit, COLOR_GROUND);
 
 	lv_area_t on_panel = turned ? (lv_area_t){box->y1, wide - 1 - box->x2, box->y2, wide - 1 - box->x1}
 								: (lv_area_t){high - 1 - box->y2, box->x1, high - 1 - box->y1, box->x2};
@@ -255,12 +262,10 @@ static void capitals(char *out, size_t size, const char *in) {
 static void read_facts(facts_t *f) {
 	memset(f, 0, sizeof(*f)); // compared whole
 	struct tm now;
-	char text[96];
+	char text[64];
 	if (alarmclock_now(&now)) {
-		datetext_format_long(&now, text, sizeof(text));
-		capitals(f->date, sizeof(f->date), text);
 		datetext_format(&now, text, sizeof(text));
-		capitals(f->date_short, sizeof(f->date_short), text);
+		capitals(f->date, sizeof(f->date), text);
 	}
 
 	static device_state_t state; // too large for the stack
@@ -271,7 +276,6 @@ static void read_facts(facts_t *f) {
 	}
 	// As the status bar tells it: full, or held at the limit, is not charging.
 	f->charging = state.battery_charging && f->level < 100 && !power_charging_held();
-	snprintf(f->state, sizeof(f->state), "%s", tr(f->charging ? "chargescreen_charging" : "chargescreen_connected"));
 
 	// Only one that rings within a day: the time alone would be taken for that.
 	int hour, minute;
@@ -280,6 +284,24 @@ static void read_facts(facts_t *f) {
 		char at[16];
 		clock_format_hm(at, sizeof(at), hour, minute);
 		snprintf(f->alarm, sizeof(f->alarm), "%s %s", tr("alarm"), at);
+	}
+
+	int degrees;
+	const lv_image_dsc_t *mask;
+	if (weatherpage_current(&degrees, &mask, high >= 320)) {
+		f->weather_picture = mask;
+		snprintf(f->weather, sizeof(f->weather), "%d°C", degrees);
+	}
+}
+
+// A mask, its middle at (cx, cy).
+static void draw_mask(const lv_image_dsc_t *mask, float cx, float cy, lv_color_t c) {
+	int w = (int)mask->header.w, h = (int)mask->header.h;
+	int left = (int)lroundf(cx - (float)w / 2), top = (int)lroundf(cy - (float)h / 2);
+	for (int y = LV_MAX(0, -top); y < h && top + y < high; y++) {
+		for (int x = LV_MAX(0, -left); x < w && left + x < wide; x++) {
+			blend(pixel(face, left + x, top + y), c, (float)mask->data[y * (int)mask->header.stride + x] / 255.0f);
+		}
 	}
 }
 
@@ -321,32 +343,27 @@ static float middle_y(lv_obj_t *label) {
 }
 
 static bool paint_face(void) {
-	int edge = (int)(14 * unit), top = (int)(8 * unit), gap = (int)(8 * unit);
+	int edge = (int)(14 * unit), top = (int)(8 * unit);
 	// Every time: a change of language goes over all labels there are, and in
 	// some languages "1" is a word it knows (the first month, on a chart).
 	for (int i = 0; i < 12; i++) {
 		lv_label_set_text_fmt(numbers[i], "%d", i + 1);
+		lv_obj_set_style_text_color(numbers[i], COLOR_MARKS, 0);
 	}
 	lv_label_set_text(percent_label, shown.percent);
 	lv_label_set_text(alarm_label, shown.alarm);
-	lv_label_set_text(state_label, shown.state);
+	lv_label_set_text(weather_label, shown.weather);
 	lv_label_set_text(date_label, shown.date);
+	lv_obj_set_style_text_color(date_label, COLOR_DATE, 0);
+	lv_obj_set_style_text_color(percent_label, COLOR_DATE, 0);
+	lv_obj_set_style_text_color(alarm_label, COLOR_DATE, 0);
+	lv_obj_set_style_text_color(weather_label, COLOR_DATE, 0);
 	lv_obj_align(percent_label, LV_ALIGN_TOP_RIGHT, -edge, top);
 	lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, edge, top);
 	lv_obj_align(alarm_label, LV_ALIGN_BOTTOM_LEFT, edge + (int)(19 * unit), -top);
-	lv_obj_align(state_label, LV_ALIGN_BOTTOM_RIGHT, -edge, -top);
+	lv_obj_align(weather_label, LV_ALIGN_BOTTOM_RIGHT, -edge, -top);
 	lv_obj_update_layout(sheet);
-
-	// What has no room gives way: the long date to the short one, the word about
-	// the charger to the alarm.
 	int battery_right = (int)lv_obj_get_x(percent_label) - (int)(5 * unit);
-	if (lv_obj_get_x2(date_label) > battery_right - (int)(26 * unit) - gap) {
-		lv_label_set_text(date_label, shown.date_short);
-	}
-	if (shown.alarm[0] && lv_obj_get_x(state_label) < lv_obj_get_x2(alarm_label) + gap) {
-		lv_label_set_text(state_label, "");
-	}
-	lv_obj_update_layout(sheet);
 
 	lv_draw_buf_t *photo = lv_snapshot_take(sheet, LV_COLOR_FORMAT_RGB565);
 	if (!photo) {
@@ -374,6 +391,10 @@ static bool paint_face(void) {
 	}
 	if (shown.alarm[0]) {
 		draw_alarm(&all, (float)edge + 7 * unit, middle_y(alarm_label));
+	}
+	if (shown.weather_picture) {
+		float half = (float)shown.weather_picture->header.w / 2;
+		draw_mask(shown.weather_picture, (float)lv_obj_get_x(weather_label) - 3 * unit - half, middle_y(weather_label), COLOR_DATE);
 	}
 	return true;
 }
@@ -499,10 +520,9 @@ void chargeclock_set_enabled(bool on) {
 	config_save();
 }
 
-static lv_obj_t *text_label(const lv_font_t *font, lv_color_t color) {
+static lv_obj_t *text_label(const lv_font_t *font) {
 	lv_obj_t *label = lv_label_create(sheet);
 	lv_obj_set_style_text_font(label, font, 0);
-	lv_obj_set_style_text_color(label, color, 0);
 	lv_label_set_text(label, "");
 	return label;
 }
@@ -531,12 +551,12 @@ void chargeclock_init(gui_config_t *cfg) {
 	lv_obj_set_style_bg_opa(sheet, LV_OPA_COVER, 0);
 	bool small = high < 320;
 	const lv_font_t *font = small ? &font_ui_14 : &font_ui_26;
-	date_label = text_label(font, COLOR_DATE);
-	percent_label = text_label(font, COLOR_DATE);
-	alarm_label = text_label(font, COLOR_DATE);
-	state_label = text_label(font, COLOR_QUIET);
+	date_label = text_label(font);
+	percent_label = text_label(font);
+	alarm_label = text_label(font);
+	weather_label = text_label(font);
 	for (int i = 1; i <= 12; i++) {
-		lv_obj_t *number = text_label(small ? &font_ui_16 : &font_ui_28, COLOR_MARKS);
+		lv_obj_t *number = text_label(small ? &font_ui_16 : &font_ui_28);
 		float x, y;
 		on_dial((float)i / 12.0f, dial_r - 21 * unit, &x, &y);
 		lv_label_set_text_fmt(number, "%d", i);

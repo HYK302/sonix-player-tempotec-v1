@@ -1565,7 +1565,9 @@ void settingsrow_toggle_duration(lv_obj_t *parent, const char *title, lv_event_c
 	out->card = settingsrow_toggle_pills(parent, title, toggle_cb, &out->toggle, &out->wheels);
 
 	lv_obj_set_flex_align(out->wheels, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_style_pad_gap(out->wheels, 10, 0);
+	// On the V1 narrower: the wheels and both units have to share one line of a
+	// 212 px card, or "min" drops to a line of its own.
+	lv_obj_set_style_pad_gap(out->wheels, compact_rows() ? 6 : 10, 0);
 
 	// Static because lv_roller keeps the pointer it is given rather than
 	// copying the options, and these two lists are the same for every wheel on
@@ -1577,9 +1579,9 @@ void settingsrow_toggle_duration(lv_obj_t *parent, const char *title, lv_event_c
 		fill_wheel_numbers(minutes_options, sizeof(minutes_options), 59, "%02d");
 	}
 
-	out->hours = make_duration_roller(out->wheels, hours_options, 76, change_cb);
+	out->hours = make_duration_roller(out->wheels, hours_options, compact_rows() ? 60 : 76, change_cb);
 	wheel_unit(out->wheels, "h");
-	out->minutes = make_duration_roller(out->wheels, minutes_options, 86, change_cb);
+	out->minutes = make_duration_roller(out->wheels, minutes_options, compact_rows() ? 60 : 86, change_cb);
 	wheel_unit(out->wheels, "min");
 }
 

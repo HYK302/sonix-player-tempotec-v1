@@ -1424,6 +1424,7 @@ $(BUILD)/test_timepage: $(TIMEPAGE_UI_OBJ)
 # The charging clock: which way round it lies, the sweep and the texts.
 .PHONY: chargeclock-ui
 CHARGECLOCK_UI_SRC = $(ROOT)/tests/ui/test_chargeclock.c $(ROOT)/src/gui/time/datetext.c \
+                     $(ROOT)/src/gui/weather/weather_icon.c \
                      $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/board_profile.c \
                      $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c \
                      $(ROOT)/tests/ui/glassbg_stub.c
@@ -1436,6 +1437,28 @@ chargeclock-ui: $(BUILD)/test_chargeclock
 	$(BUILD)/test_chargeclock ../../sonix-packer/assets/V1/usr/resource/sonix/language
 
 $(BUILD)/test_chargeclock: $(CHARGECLOCK_UI_OBJ)
+	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
+
+# The Weather pages: the place looked up, its weather, and what the service
+# answers read from kept samples.
+.PHONY: weatherpage-ui
+WEATHERPAGE_UI_SRC = $(ROOT)/tests/ui/test_weatherpage.c $(ROOT)/src/system/net/weather.c \
+                     $(ROOT)/src/gui/weather/weather_icon.c $(ROOT)/src/gui/time/datetext.c \
+                     $(ROOT)/src/system/core/json.c $(ROOT)/src/gui/shell/keyboard.c \
+                     $(ROOT)/src/system/input/kblayout.c \
+                     $(ROOT)/src/gui/shell/settingsrow.c $(ROOT)/src/gui/shell/theme.c \
+                     $(ROOT)/src/gui/shell/icons.c $(ROOT)/src/gui/board_profile.c \
+                     $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c \
+                     $(ROOT)/tests/ui/glassbg_stub.c
+WEATHERPAGE_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(WEATHERPAGE_UI_SRC)) \
+                     $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
+
+$(BUILD)/ui/tests/ui/test_weatherpage.o: UI_CFLAGS += -Wno-missing-field-initializers
+
+weatherpage-ui: $(BUILD)/test_weatherpage
+	$(BUILD)/test_weatherpage ../../sonix-packer/assets/V1/usr/resource/sonix/language
+
+$(BUILD)/test_weatherpage: $(WEATHERPAGE_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
 # The Stream page: its stations, and what it says without a network.

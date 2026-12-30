@@ -19,6 +19,7 @@
 
 #include "lvgl/lvgl.h"
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/weather/weather_icon.h"
 #include "src/system/device/power.h"
 
 static int64_t fake_ms; // since the epoch
@@ -60,6 +61,15 @@ void device_state_get(device_state_t *out) {
 		snprintf(out->battery_percent, sizeof(out->battery_percent), "%d", level);
 	}
 	out->battery_charging = cable_charging;
+}
+
+static bool weather_known = true;
+static int degrees = -2;
+bool weatherpage_current(int *temperature, const lv_image_dsc_t **mask, bool large) {
+	assert(!large);
+	*temperature = degrees;
+	*mask = &icon_weather_partly_night_small;
+	return weather_known;
 }
 
 static bool (*hook)(bool);
@@ -129,13 +139,14 @@ static void set_clock(int month, int day, int hour, int minute, int second) {
 }
 
 // Which way the second hand points, in degrees from twelve, out of the pixels:
-// the middle of everything orange further out than the other hands reach.
+// the middle of everything orange further out than the other hands reach. The
+// numbers stand there too, in the same colour, so they are hidden meanwhile.
 static float seen_angle(void) {
 	double sx = 0, sy = 0, sum = 0;
 	for (int y = 0; y < high; y++) {
 		for (int x = 0; x < wide; x++) {
 			float dx = (float)x - mid_x, dy = (float)y - mid_y, r = hypotf(dx, dy);
-			if (r < 0.60f * dial_r || r > 0.74f * dial_r) {
+			if (r < 0.80f * dial_r || r > 0.86f * dial_r) {
 				continue;
 			}
 			// On the glass, not in the clock's own buffers.
@@ -202,6 +213,9 @@ static void test_coming_and_going(void) {
 }
 
 static void test_sweep(void) {
+	for (int i = 0; i < 12; i++) {
+		lv_obj_set_hidden(numbers[i], true);
+	}
 	set_clock(12, 28, 10, 9, 13);
 	assert(hook(true));
 	pass(1000);
@@ -238,6 +252,10 @@ static void test_sweep(void) {
 	assert(hook(true));
 	pass(1000);
 	assert(seen_angle() < 1.0f || seen_angle() > 359.0f);
+	for (int i = 0; i < 12; i++) {
+		lv_obj_set_hidden(numbers[i], false);
+	}
+	paint_all();
 	// Drawn piece by piece for an hour's worth of moments, it is what drawing
 	// it afresh gives.
 	for (int i = 0; i < 40; i++) {
@@ -250,10 +268,22 @@ static void test_sweep(void) {
 static void test_facts(void) {
 	set_clock(12, 28, 10, 9, 0);
 	assert(hook(true));
-	assert(!strcmp(lv_label_get_text(date_label), "MONDAY, DECEMBER 28"));
-	assert(!strcmp(lv_label_get_text(percent_label), "84%") && !strcmp(lv_label_get_text(state_label), tr("chargescreen_charging")));
+	assert(!strcmp(lv_label_get_text(date_label), "MON, DEC 28"));
+	assert(!strcmp(lv_label_get_text(percent_label), "84%"));
 	assert(!lv_label_get_text(alarm_label)[0]);
 	shot("noalarm");
+
+	// The weather comes, changes and goes while it is up.
+	assert(!strcmp(lv_label_get_text(weather_label), "-2°C") && shown.weather_picture);
+	degrees = 11;
+	pass(1100);
+	assert(!strcmp(lv_label_get_text(weather_label), "11°C"));
+	weather_known = false;
+	pass(1100);
+	assert(!lv_label_get_text(weather_label)[0] && !shown.weather_picture);
+	shot("noweather");
+	weather_known = true;
+	degrees = -28;
 
 	// It follows what changes while it is up.
 	alarmclock_alarm_t a = {.enabled = true, .hour = 7, .minute = 30};
@@ -263,7 +293,7 @@ static void test_facts(void) {
 	assert(!strcmp(lv_label_get_text(alarm_label), "Alarm 07:30") && !strcmp(lv_label_get_text(percent_label), "85%"));
 	level = 100;
 	pass(1100);
-	assert(!shown.charging && !strcmp(lv_label_get_text(state_label), tr("chargescreen_connected")));
+	assert(!shown.charging);
 	shot("full");
 	level = 80;
 	held = true; // at the charge limit
@@ -293,7 +323,7 @@ static void test_facts(void) {
 	// Midnight passes under it.
 	set_clock(12, 31, 23, 59, 58);
 	pass(3000);
-	assert(!strcmp(lv_label_get_text(date_label), "FRIDAY, JANUARY 1"));
+	assert(!strcmp(lv_label_get_text(date_label), "FRI, JAN 1"));
 	hook(false);
 	a = (alarmclock_alarm_t){.enabled = true, .hour = 7, .minute = 30, .days = ALARMCLOCK_EVERY_DAY};
 	alarmclock_set(0, &a);
@@ -313,10 +343,6 @@ static void test_capitals(void) {
 	assert(!strcmp(out, "ŚRODA "));
 }
 
-static bool apart(lv_obj_t *left, lv_obj_t *right) {
-	return !lv_label_get_text(left)[0] || !lv_label_get_text(right)[0] || lv_obj_get_x2(left) < lv_obj_get_x(right);
-}
-
 static void test_languages(void) {
 	const char *names[16];
 	int count = lang_list(names, 16);
@@ -330,8 +356,9 @@ static void test_languages(void) {
 			assert(lv_label_get_text(date_label)[0] && !strchr(lv_label_get_text(date_label), '{'));
 			assert(!strstr(lv_label_get_text(date_label), "TIME_"));
 			assert(lv_obj_get_x2(date_label) < lv_obj_get_x(percent_label) - 28);
-			assert(apart(alarm_label, state_label) && lv_label_get_text(alarm_label)[0]);
-			assert(lv_obj_get_x(alarm_label) >= 0 && lv_obj_get_x2(state_label) < wide);
+			assert(lv_label_get_text(alarm_label)[0]);
+			assert(lv_obj_get_x(alarm_label) >= 0 && lv_obj_get_x2(alarm_label) < lv_obj_get_x(weather_label) - 31);
+			assert(lv_obj_get_x2(weather_label) < wide);
 			for (int i = 0; i < 12; i++) { // numbers in every language, whatever the last one was
 				assert(atoi(lv_label_get_text(numbers[i])) == i + 1);
 			}

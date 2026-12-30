@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the Time, Timer, Alarm and Stream tiles from the streaming tile's artwork.
+"""Draw the Time, Timer, Alarm, Stream and Weather tiles from the streaming tile's artwork.
 
     python3 tools/time_icons.py            # writes src/gui/time/time_icon.c
 
@@ -14,6 +14,8 @@ Plain Python: needs neither Pillow nor an SVG renderer.
 
 import colorsys, math, struct, sys, zlib
 from pathlib import Path
+
+sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parents[1]
 MENU = 92    # twice the 46 px a V1 tile draws it at
@@ -179,6 +181,8 @@ def emit(name, img):
 
 
 def build():
+    from weather_icons import PICTURES    # it borrows this file's pen in turn
+    weather = PICTURES["partly"]
     base = read_png(ROOT / "assets" / "icons" / "streaming.png")
     stream = recolour(base, 262, .82, 1.18)
     paint_out(base)
@@ -187,10 +191,12 @@ def build():
         "icon_timer_menu": resize(draw(recolour(base, 28, 1.0, 1.22), timer, 24.0), MENU),
         "icon_alarm_menu": resize(draw(recolour(base, 262, .82, 1.18), alarm, 23.0), MENU),
         "icon_stream_menu": resize(stream, MENU),
+        "icon_weather_menu": resize(draw(recolour(base, 212, 1.0, 1.15), weather, 25.0), MENU),
         "icon_time_glyph": mask(clock),
         "icon_time_glyph_large": mask(clock, LARGE),
         "icon_timer_glyph": mask(timer),
         "icon_alarm_glyph": mask(alarm),
+        "icon_weather_glyph": mask(weather),
     }
 
 

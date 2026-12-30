@@ -58,7 +58,7 @@
 /* ---- the parts of the shell these pages lean on, substituted ------------- */
 
 lv_obj_t *music_screen, *streaming_screen, *wireless_screen;
-lv_obj_t *stream_screen, *settings_screen, *player_screen;
+lv_obj_t *stream_screen, *weather_screen, *settings_screen, *player_screen;
 lv_obj_t *ebookpage_screen, *browser_screen;
 lv_obj_t *dacpage_screen, *gearboypage_screen;
 

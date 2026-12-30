@@ -29,6 +29,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/gui/streaming/streampage.h"
 #include "src/gui/time/time_icon.h"
+#include "src/gui/weather/weatherpage.h"
 #include "src/system/addons/addons.h"
 
 lv_obj_t *morepage_screen;
@@ -64,6 +65,9 @@ static bool more_tokyo_icon(const char *label, const lv_image_dsc_t **icon, them
 	} else if (strcmp(label, "stream") == 0) {
 		*icon = &icon_radio_player;
 		*tone = THEME_SEMANTIC_AMBER;
+	} else if (strcmp(label, "weather") == 0) {
+		*icon = &icon_weather_glyph;
+		*tone = THEME_SEMANTIC_BLUE;
 	} else if (strcmp(label, "file_explorer") == 0) {
 		*icon = &icon_folder;
 		*tone = THEME_SEMANTIC_BLUE;
@@ -163,6 +167,7 @@ static int more_grid_columns(int count) { return count > 2 * MORE_GRID_ROWS ? 3 
 // screen is not showing.
 static const grid_entry_t MORE_ENTRIES[] = {
 	{"dac", &icon_menu_dac, &dacpage_screen, NULL},
+	{"weather", &icon_weather_menu, &weather_screen, NULL},
 #if GB_CORE
 	// The Game Boy emulator. Present only when the binary was built with
 	// GB=1 (see the Makefile).
