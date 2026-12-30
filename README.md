@@ -371,7 +371,7 @@ Each of the four also has an **icon set** in [`sonix-player/examples/icon-sets/`
 ## Video
 
 The V1 can play video on its own panel. Open a `.mpg`, `.mpeg`, `.mpe`, `.mpv` or
-`.m1v` file in **More → File manager** and it plays in place.
+`.m1v` file in **Settings → System → File manager** and it plays in place.
 
 The Ingenic X1600 has no hardware H.264 or HEVC decoder, so there is no pretending
 at modern video. What it does have is a fast MIPS core and a framebuffer, so the
