@@ -46,7 +46,7 @@
 #define SECOND_END 0.93f
 #define SECOND_TAIL -0.20f
 
-#define COLOR_GROUND lv_color_hex(0x111417)
+#define COLOR_GROUND lv_color_black()
 
 // Everything on it is the theme's accent, brighter or dimmer. In percent.
 #define COLOR_HANDS shade(100)
