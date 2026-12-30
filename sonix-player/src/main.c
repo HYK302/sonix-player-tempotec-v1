@@ -1266,6 +1266,7 @@ static lv_display_t *init_host_display(void) {
 // No panel to re-arm on the host: the SDL window never blanks.
 void display_wake_begin(lv_display_t *disp) { (void)disp; }
 void display_wake_end(lv_display_t *disp) { (void)disp; }
+void display_blacken(void) {}
 bool display_wait_vsync(int frames) {
 	(void)frames;
 	return false;
@@ -1729,6 +1730,14 @@ void display_wake_end(lv_display_t *disp) {
 		return; // the wake repaint's own flush pans to the freshly drawn page
 	}
 	lv_linux_fbdev_set_force_refresh(disp, false);
+}
+
+// Both pages: which of them an unblank presents is the driver's business. LVGL
+// is not told, so the caller owes a repaint of everything.
+void display_blacken(void) {
+	if (fb_mem && fb_page_size > 0) {
+		memset(fb_mem, 0, fb_page_size * 2);
+	}
 }
 
 // FBIO_WAITFORVSYNC returns once the controller has scanned a frame out to
