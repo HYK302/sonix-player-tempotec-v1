@@ -7017,6 +7017,77 @@ static void sleeve_hold_attach(lv_obj_t *panel) {
 	lv_obj_add_event_cb(panel, sleeve_hold_forget_cb, LV_EVENT_INDEV_RESET, NULL);
 }
 
+// --- a tap on the sleeve or on the artist leads to the library ---
+//
+// The sleeve opens the record the track is on, the artist's name that artist's
+// records. A swipe, a hold and a finger that wandered are none of it, and Album
+// Art Max waits a moment first, since two taps there change the track.
+#define TAP_WAIT_MS 300
+
+static lv_point_t tap_from;
+static lv_timer_t *tap_timer;
+
+static void tap_forget(void) {
+	if (tap_timer) {
+		lv_timer_delete(tap_timer);
+		tap_timer = NULL;
+	}
+}
+
+// Whether what plays has a record and an artist in the library at all.
+static bool tap_leads_somewhere(void) {
+	return sheet_open && lyrics_progress == 0 && !live_mode && !audiobook_mode && !dlna_owns_playback();
+}
+
+static void tap_timer_cb(lv_timer_t *timer) {
+	(void)timer;
+	tap_forget();
+	if (tap_leads_somewhere()) {
+		trackmenu_show_album();
+	}
+}
+
+static bool tap_stayed(void) {
+	lv_indev_t *indev = lv_indev_active();
+	if (!indev || player_sheet_drag_active() || lyrics_swiped || !tap_leads_somewhere()) {
+		return false;
+	}
+	lv_point_t at;
+	lv_indev_get_point(indev, &at);
+	return LV_ABS(at.x - tap_from.x) < HOLD_SLOP_PX && LV_ABS(at.y - tap_from.y) < HOLD_SLOP_PX;
+}
+
+static void tap_pressed_cb(lv_event_t *e) {
+	(void)e;
+	tap_forget(); // the second of two, or another gesture altogether
+	if (lv_indev_active()) {
+		lv_indev_get_point(lv_indev_active(), &tap_from);
+	}
+}
+
+static void sleeve_tapped_cb(lv_event_t *e) {
+	(void)e;
+	if (!tap_stayed() || !sleeve_hold_on_art(&tap_from)) {
+		return;
+	}
+	if (!layout_aam_now) {
+		trackmenu_show_album();
+	} else if (lv_indev_get_short_click_streak(lv_indev_active()) == 1) {
+		tap_timer = lv_timer_create(tap_timer_cb, TAP_WAIT_MS, NULL);
+	}
+}
+
+static void artist_tapped_cb(lv_event_t *e) {
+	if (tap_stayed() && !podcast_mode) {
+		trackmenu_show_artist_albums(lv_event_get_current_target(e));
+	}
+}
+
+static void tap_attach(lv_obj_t *obj, lv_event_cb_t tapped) {
+	lv_obj_add_event_cb(obj, tap_pressed_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(obj, tapped, LV_EVENT_SHORT_CLICKED, NULL);
+}
+
 // --- hardware transport keys ---
 //
 // They do exactly what the on-screen buttons do, whichever page is showing:
@@ -8789,6 +8860,11 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_add_style(song_artist_label, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(song_artist_label, bp_artist_font(), 0);
 	scrolltext_apply(song_artist_label);
+	// A line of text is less than a finger. In some layouts it lies where the
+	// player is dragged away, so it takes that gesture too.
+	lv_obj_set_ext_click_area(song_artist_label, compact ? 8 : 12);
+	player_sheet_attach_drag(song_artist_label, false);
+	tap_attach(song_artist_label, artist_tapped_cb);
 
 	// Right side: the favourite star over the stream format.
 	lv_obj_t *song_side = lv_obj_create(song_info);
@@ -9144,6 +9220,7 @@ void player_init(gui_config_t *cfg) {
 	// A press held still on the picture opens the queue (issue #379), on the
 	// panel for the same reason and with the same question asked of the sleeve.
 	sleeve_hold_attach(cover_panel);
+	tap_attach(cover_panel, sleeve_tapped_cb);
 	// Studio stretches the panel down over the top of the controls, where the
 	// taller shape of the track can reach: presses there go to the slider.
 	lv_obj_set_adv_hittest(cover_panel, true);

@@ -570,12 +570,12 @@ static void close_clock(void) {
 	}
 }
 
-static bool open_clock(void) {
+static bool open_clock(bool asked) {
 	if (picture) {
 		return true;
 	}
 	// A card nobody has answered must not end up behind it.
-	if (!root || !chargeclock_get_enabled() || !clock_is_set() || timepage_ring_showing()) {
+	if (!root || (!asked && !chargeclock_get_enabled()) || !clock_is_set() || timepage_ring_showing()) {
 		return false;
 	}
 	turned = display_get_rotated();
@@ -591,6 +591,7 @@ static bool open_clock(void) {
 			lv_obj_set_hidden(root, false);
 			lv_obj_move_foreground(root);
 			lv_timer_resume(sweep_timer);
+			screensaver_expect(); // see touched_cb()
 			return true;
 		}
 	}
@@ -598,9 +599,9 @@ static bool open_clock(void) {
 	return false;
 }
 
-static bool dock_cb(bool show) {
+static bool dock_cb(bool show, bool asked) {
 	if (show) {
-		return open_clock();
+		return open_clock(asked);
 	}
 	close_clock();
 	return false;
@@ -608,6 +609,9 @@ static bool dock_cb(bool show) {
 
 static void touched_cb(lv_event_t *e) {
 	(void)e;
+	// As after any other time away from the player: the lock screen first, if
+	// there is one. Raised before the clock goes, so no frame shows the page.
+	screensaver_prepare();
 	power_undock();
 }
 

@@ -238,6 +238,9 @@ static bool g_bt_powered_down;			// the boot-time stack has already been put dow
 // Cross-thread fields: written by input threads, read by the state machine.
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_power_button_pending = false;
+static uint32_t g_power_key_at;		// the last press of the key itself,
+static uint32_t g_power_key_window; // and how long a second may follow it; 0: it may not
+static bool g_power_key_twice;
 static uint32_t g_last_button_activity_ms; // last physical-button/explicit activity
 
 // The battery's level as the status bar's poll left it (see battery_guard_tick,
@@ -1834,30 +1837,31 @@ void power_set_wake_hook(bool (*cb)(void)) { g_wake_hook = cb; }
 void power_set_button_hook(bool (*cb)(void)) { g_button_hook = cb; }
 
 // ---------------------------------------------------------------------------
-// The dock (see power.h). The user's brightness stays in g_cfg.brightness all
-// along: only what is written to the backlight changes.
+// The dock (see power.h)
 // ---------------------------------------------------------------------------
 
 #define DOCK_UNPLUG_TICKS 4 // a second without the cable, not one odd reading
+#define DOCK_BUSY_MS 2000
 
-static bool (*g_dock_hook)(bool show);
+static bool (*g_dock_hook)(bool show, bool asked);
 static bool g_docked;
-static bool g_dock_dimmed;
+#define DOUBLE_PRESS_MS 400		 // from letting go of the button to pressing it again
+#define DOUBLE_PRESS_WAKE_MS 500 // from pressing it to pressing it again
+static bool g_dock_asked; // by the power button: the cable has no say in it
+static bool g_dock_on_wake;
 static int g_dock_no_cable;
 
-void power_set_dock_hook(bool (*hook)(bool show)) { g_dock_hook = hook; }
+void power_set_dock_hook(bool (*hook)(bool show, bool asked)) { g_dock_hook = hook; }
 bool power_is_docked(void) { return g_docked; }
 
-static long lit_level(void) {
-	long low = power_get_min_brightness();
-	return g_docked && g_dock_dimmed && g_cfg.brightness > low ? low : g_cfg.brightness;
-}
-
-void power_dock_dim(bool dimmed) {
-	if (g_docked && g_screen_on && dimmed != g_dock_dimmed) {
-		g_dock_dimmed = dimmed;
-		backlight_write(lit_level());
+static bool dock(bool asked) {
+	if (!g_dock_hook || !g_dock_hook(true, asked)) {
+		return false;
 	}
+	g_docked = true;
+	g_dock_asked = asked;
+	g_dock_no_cable = 0;
+	return true;
 }
 
 void power_undock(void) {
@@ -1865,10 +1869,7 @@ void power_undock(void) {
 		return;
 	}
 	g_docked = false;
-	g_dock_hook(false);
-	if (g_screen_on) {
-		backlight_write(g_cfg.brightness);
-	}
+	g_dock_hook(false, false);
 	power_notify_activity();
 	lv_display_trigger_activity(g_disp);
 }
@@ -1879,25 +1880,24 @@ static void screen_idle_tick(uint32_t input_idle, bool usb_now) {
 		return;
 	}
 	if (g_docked) {
+		if (g_dock_asked) {
+			return;
+		}
 		g_dock_no_cable = usb_now ? 0 : g_dock_no_cable + 1;
 		if (g_dock_no_cable < DOCK_UNPLUG_TICKS) {
 			return;
 		}
-		if (g_dock_dimmed) {
-			power_screen_off();
+		if (input_idle < DOCK_BUSY_MS) {
+			power_undock(); // in use, or an alarm is ringing over it: that stays to be seen
 		} else {
-			power_undock(); // an alarm is ringing over it: that stays to be seen
+			power_screen_off();
 		}
 		return;
 	}
 	if (!g_cfg.screen_off_enabled || g_screen_on_hold || input_idle < g_cfg.screen_off_timeout_ms) {
 		return;
 	}
-	if (usb_now && g_dock_hook && g_dock_hook(true)) {
-		g_docked = true;
-		g_dock_dimmed = true;
-		g_dock_no_cable = 0;
-		fade_to(lit_level());
+	if (usb_now && dock(false)) {
 		return;
 	}
 	// Say why. A screen that goes dark on its own is indistinguishable
@@ -1905,6 +1905,23 @@ static void screen_idle_tick(uint32_t input_idle, bool usb_now) {
 	printf("power: screen off after %u ms without input (timeout %u ms)\n", input_idle,
 		   g_cfg.screen_off_timeout_ms);
 	power_screen_off();
+}
+
+// One press puts the screen out or lights it, at once. A second right after it
+// brings the dock up: on a screen that went dark with the first, lit again with
+// the dock already there.
+static void take_power_button(bool twice) {
+	if (!twice) {
+		power_toggle_screen();
+	} else if (!g_screen_on) {
+		g_dock_on_wake = true;
+		power_screen_on();
+		g_dock_on_wake = false;
+	} else if (g_docked) {
+		g_dock_asked = true;
+	} else if (!g_screen_on_hold) { // held: something is up that has to be read
+		dock(true);
+	}
 }
 
 void power_screen_off(void) {
@@ -1915,7 +1932,7 @@ void power_screen_off(void) {
 	g_screen_on = false;
 	if (g_docked) {
 		g_docked = false;
-		g_dock_hook(false);
+		g_dock_hook(false, false);
 	}
 	// A level check belongs to the visible meter. An explicit recording can
 	// keep running in a pocket even when the backlight times out.
@@ -2114,6 +2131,9 @@ void power_screen_on(void) {
 	if (g_wake_hook) {
 		(void)g_wake_hook();
 	}
+	if (g_dock_on_wake && !g_screen_on_hold) {
+		dock(true); // over what the hook put up, and like it before the first frame
+	}
 
 	// --- The wake, in the order this panel needs it -----------------------
 	//
@@ -2217,7 +2237,7 @@ void power_screen_on(void) {
 
 	// Resume direct-fb video if it was suspended for screen off and the
 	// screensaver is not holding the screen.
-	if (videoplayer_ui_is_suspended() && !screensaver_is_visible()) {
+	if (videoplayer_ui_is_suspended() && !screensaver_is_visible() && !g_docked) {
 		videoplayer_ui_resume();
 	}
 
@@ -2379,12 +2399,14 @@ static void power_timer_cb(lv_timer_t *timer) {
 	bool btn;
 	pthread_mutex_lock(&g_lock);
 	btn = g_power_button_pending;
+	bool twice = g_power_key_twice;
 	g_power_button_pending = false;
+	g_power_key_twice = false;
 	pthread_mutex_unlock(&g_lock);
 
 	if (btn) {
 		if (!(g_button_hook && g_button_hook()) && (int32_t)(now - g_ignore_button_until) >= 0) {
-			power_toggle_screen();
+			take_power_button(twice);
 		}
 		power_notify_activity(); // a power press always counts as activity
 		lv_display_trigger_activity(g_disp);
@@ -2524,6 +2546,32 @@ void power_notify_power_button(void) {
 	gui_post(power_button_now, NULL);
 }
 
+static bool second_press_due(void) { // under g_lock
+	return g_power_key_window && lv_tick_get() - g_power_key_at <= g_power_key_window;
+}
+
+bool power_second_press_due(void) {
+	pthread_mutex_lock(&g_lock);
+	bool due = second_press_due();
+	pthread_mutex_unlock(&g_lock);
+	return due;
+}
+
+void power_notify_power_key(void) {
+	pthread_mutex_lock(&g_lock);
+	if (second_press_due()) {
+		g_power_key_twice = true;
+		g_power_key_window = 0; // a third starts afresh
+	} else {
+		// From a dark screen the first is told as it goes down, not as it comes
+		// up, so the second is that much further off.
+		g_power_key_window = g_screen_on ? DOUBLE_PRESS_MS : DOUBLE_PRESS_WAKE_MS;
+	}
+	g_power_key_at = lv_tick_get();
+	pthread_mutex_unlock(&g_lock);
+	power_notify_power_button();
+}
+
 // --- Runtime configuration ---
 void power_set_brightness(long value) {
 	long max = brightness_max();
@@ -2535,7 +2583,7 @@ void power_set_brightness(long value) {
 	}
 	g_cfg.brightness = value;
 	if (g_screen_on) {
-		backlight_write(lit_level()); // instant (no fade) for a live settings adjustment
+		backlight_write(g_cfg.brightness); // instant (no fade) for a live settings adjustment
 	}
 }
 
@@ -2545,7 +2593,7 @@ long power_get_max_brightness(void) { return brightness_max(); }
 void power_hold_screen_on(bool hold) {
 	g_screen_on_hold = hold;
 	if (hold) {
-		power_undock(); // the power menu, for one: to be read, so not dimmed
+		power_undock(); // the power menu, for one: to be read
 	}
 	if (!hold) {
 		// The hold was released after minutes of untouched screen (a library

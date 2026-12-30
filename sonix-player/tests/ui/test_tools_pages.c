@@ -1173,7 +1173,8 @@ static void check_more_page(gui_config_t *cfg, const char *tag) {
 	assert(has_entry(shown, tr("notes")));
 	assert(has_entry(shown, tr("dac")));
 	assert(has_entry(shown, tr("books")));
-	assert(has_entry(shown, tr("file_explorer")));
+	// The file manager is in Settings -> System.
+	assert(!has_entry(shown, tr("file_explorer")));
 	assert(has_entry(shown, "Tag Manager"));
 	assert(has_entry(shown, tr("flappy_bird")));
 	// The metronome was taken out of the firmware to make room for the
@@ -1215,18 +1216,13 @@ static void check_more_page(gui_config_t *cfg, const char *tag) {
 					  icon_menu_pet.data_size) != 0);
 	}
 
-	// The two destinations also have to stay apart in the compact list and on
-	// the wide panel's function-glyph grid: no theme may fall back to the
-	// coloured File Manager art under a tint.
+	// No theme with glyphs may fall back to the coloured art under a tint.
 	lv_obj_t *tag_entry = entry_with_label(shown, "Tag Manager");
-	lv_obj_t *file_entry = entry_with_label(shown, tr("file_explorer"));
-	assert(tag_entry && file_entry);
+	assert(tag_entry);
 	const lv_image_dsc_t *tag_source = entry_icon_source(tag_entry);
-	const lv_image_dsc_t *file_source = entry_icon_source(file_entry);
-	assert(tag_source && file_source && tag_source != file_source);
+	assert(tag_source);
 	if (theme_uses_function_glyphs()) {
 		assert(tag_source == &icon_tag_manager);
-		assert(file_source == &icon_folder);
 		lv_obj_t *pet_entry = entry_with_label(shown, tr("pet"));
 		assert(pet_entry && entry_icon_source(pet_entry) == &icon_pet);
 	}

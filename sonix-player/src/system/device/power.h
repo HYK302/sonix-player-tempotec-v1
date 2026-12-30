@@ -184,14 +184,13 @@ void power_set_wake_hook(bool (*cb)(void));
 // returning true means the press was for the callback (a ringing alarm).
 void power_set_button_hook(bool (*cb)(void));
 
-// The dock: something that takes the screen over, dimmed, instead of letting it
-// go dark, for as long as the cable is in (the charging clock). hook(true) is
-// offered the moment the idle timeout would have switched the screen off, and
-// returns false to let it; hook(false) says it is over, whoever ended it. The
-// cable coming out and the power button switch the screen off as usual.
-void power_set_dock_hook(bool (*hook)(bool show));
-void power_undock(void);		 // back to the page underneath, at full brightness
-void power_dock_dim(bool dimmed); // false while something over it wants to be seen
+// The dock: something that takes the whole screen (the clock). It comes up in
+// two ways: instead of the screen going dark while the cable is in, until the
+// cable comes out; and when the power button is pressed twice, `asked`, cable or
+// not, until somebody ends it. hook(true, asked) offers it and returns false to
+// decline; hook(false, false) says it is over, whoever ended it.
+void power_set_dock_hook(bool (*hook)(bool show, bool asked));
+void power_undock(void); // back to the page underneath
 bool power_is_docked(void);
 
 // Queue a power-button action. The physical key reader posts this on key-down
@@ -200,6 +199,11 @@ bool power_is_docked(void);
 // Consumed on the next state-machine tick, which toggles the screen or absorbs
 // a wake press after suspend.
 void power_notify_power_button(void);
+
+// The same from the power key itself, which can be pressed twice. A press while
+// power_second_press_due() is the second one, and is told as it goes down.
+void power_notify_power_key(void);
+bool power_second_press_due(void);
 
 // True from just before the device suspends to RAM until a moment after it
 // wakes: the headphone remote's keys are to be ignored then (see power.c).

@@ -53,6 +53,12 @@ void clock_format_hm(char *out, size_t size, int hour, int minute) {
 }
 bool display_get_rotated(void) { return rotated; }
 bool screensaver_is_visible(void) { return saver_up; }
+static bool saver_enabled;
+void screensaver_expect(void) {}
+bool screensaver_prepare(void) {
+	assert(chargeclock_is_visible()); // before the clock goes, or the page shows through
+	return saver_up = saver_enabled;
+}
 bool timepage_ring_showing(void) { return ring_up; }
 bool power_charging_held(void) { return held; }
 void device_state_get(device_state_t *out) {
@@ -72,10 +78,11 @@ bool weatherpage_current(int *temperature, const lv_image_dsc_t **mask, bool lar
 	return weather_known;
 }
 
-static bool (*hook)(bool);
+static bool (*dock_hook)(bool, bool);
+static bool hook(bool show) { return dock_hook(show, false); }
 static bool lit = true;
 static int undocks, video_suspends;
-void power_set_dock_hook(bool (*cb)(bool)) { hook = cb; }
+void power_set_dock_hook(bool (*cb)(bool, bool)) { dock_hook = cb; }
 void power_undock(void) {
 	undocks++;
 	hook(false);
@@ -139,14 +146,19 @@ static void set_clock(int month, int day, int hour, int minute, int second) {
 }
 
 // Which way the second hand points, in degrees from twelve, out of the pixels:
-// the middle of everything orange further out than the other hands reach. The
-// numbers stand there too, in the same colour, so they are hidden meanwhile.
+// the middle of everything orange where the dial is bare, inside the numbers,
+// and away from the two other hands (at 10:10).
+static bool near_hand(float dx, float dy) {
+	float a = atan2f(dx, -dy) * 180.0f / (float)M_PI; // -180..180
+	return (a > 40 && a < 75) || (a > -75 && a < -35);
+}
+
 static float seen_angle(void) {
 	double sx = 0, sy = 0, sum = 0;
 	for (int y = 0; y < high; y++) {
 		for (int x = 0; x < wide; x++) {
 			float dx = (float)x - mid_x, dy = (float)y - mid_y, r = hypotf(dx, dy);
-			if (r < 0.80f * dial_r || r > 0.86f * dial_r) {
+			if (r < 0.20f * dial_r || r > 0.45f * dial_r || near_hand(dx, dy)) {
 				continue;
 			}
 			// On the glass, not in the clock's own buffers.
@@ -182,6 +194,9 @@ static void test_coming_and_going(void) {
 	// Not while it is switched off, without a clock, or over an unanswered card.
 	chargeclock_set_enabled(false);
 	assert(!hook(true) && !chargeclock_is_visible());
+	assert(dock_hook(true, true) && chargeclock_is_visible()); // asked for, it comes all the same
+	hook(false);
+	video_suspends = 0;
 	chargeclock_set_enabled(true);
 	clock_ok = false;
 	assert(!hook(true));
@@ -203,6 +218,18 @@ static void test_coming_and_going(void) {
 	assert(video_suspends == 0 && lv_timer_get_paused(sweep_timer));
 	hook(false); // twice does no harm
 
+	// With a lock screen the touch leads there, and a video waits for that to go.
+	saver_enabled = true;
+	assert(hook(true));
+	pass(200);
+	finger_down = true;
+	pass(100);
+	finger_down = false;
+	pass(100);
+	assert(undocks == 2 && !chargeclock_is_visible() && saver_up && video_suspends == 1);
+	saver_enabled = saver_up = false;
+	video_suspends = 0;
+
 	// Closed because the screen goes dark: the video waits for the wake.
 	assert(hook(true));
 	lit = false;
@@ -213,9 +240,6 @@ static void test_coming_and_going(void) {
 }
 
 static void test_sweep(void) {
-	for (int i = 0; i < 12; i++) {
-		lv_obj_set_hidden(numbers[i], true);
-	}
 	set_clock(12, 28, 10, 9, 13);
 	assert(hook(true));
 	pass(1000);
@@ -252,15 +276,39 @@ static void test_sweep(void) {
 	assert(hook(true));
 	pass(1000);
 	assert(seen_angle() < 1.0f || seen_angle() > 359.0f);
-	for (int i = 0; i < 12; i++) {
-		lv_obj_set_hidden(numbers[i], false);
-	}
-	paint_all();
 	// Drawn piece by piece for an hour's worth of moments, it is what drawing
 	// it afresh gives.
 	for (int i = 0; i < 40; i++) {
 		pass(3000);
 		check_same_as_new();
+	}
+	hook(false);
+}
+
+// The hour and minute hands end square: as wide at the very end as before it,
+// and gone just past it.
+static void test_square_ends(void) {
+	set_clock(12, 28, 3, 0, 30); // the minute hand up, the second hand down
+	assert(hook(true));
+	lv_area_t all = whole();
+	hands_t h = {.hour = 0.25f, .minute = 0.0f, .second = 0.5f};
+	for (int y = 0; y < high; y++) {
+		for (int x = 0; x < wide; x++) {
+			*pixel(face, x, y) = lv_color_to_u16(COLOR_GROUND);
+		}
+	}
+	paint_frame(&h, &all);
+	int width[3], at[3] = {-6, -2, 2}; // pixels short of the end, and past it
+	for (int hand = 0; hand < 2; hand++) {
+		for (int i = 0; i < 3; i++) {
+			int r = (int)lroundf((hand ? MINUTE_END : HOUR_END) * dial_r) + at[i];
+			width[i] = 0;
+			for (int d = -8; d <= 8; d++) {
+				uint16_t c = hand ? *pixel(frame, (int)mid_x + d, (int)mid_y - r) : *pixel(frame, (int)mid_x + r, (int)mid_y + d);
+				width[i] += c != lv_color_to_u16(COLOR_GROUND);
+			}
+		}
+		assert(width[0] >= (hand ? 5 : 7) && width[1] == width[0] && width[2] == 0);
 	}
 	hook(false);
 }
@@ -359,9 +407,7 @@ static void test_languages(void) {
 			assert(lv_label_get_text(alarm_label)[0]);
 			assert(lv_obj_get_x(alarm_label) >= 0 && lv_obj_get_x2(alarm_label) < lv_obj_get_x(weather_label) - 31);
 			assert(lv_obj_get_x2(weather_label) < wide);
-			for (int i = 0; i < 12; i++) { // numbers in every language, whatever the last one was
-				assert(atoi(lv_label_get_text(numbers[i])) == i + 1);
-			}
+			assert(!strcmp(lv_label_get_text(digits), "24")); // numbers in every language
 			hook(false);
 		}
 	}
@@ -384,7 +430,7 @@ int main(int argc, char **argv) {
 	alarmclock_init();
 
 	font_ui_14 = lv_font_montserrat_14;
-	font_ui_16 = lv_font_montserrat_16;
+	font_ui_28 = lv_font_montserrat_28;
 	lv_init();
 	lv_display_t *disp = lv_display_create(240, 320);
 	lv_display_set_color_format(disp, LV_COLOR_FORMAT_XRGB8888);
@@ -402,6 +448,7 @@ int main(int argc, char **argv) {
 	test_capitals();
 	test_coming_and_going();
 	test_sweep();
+	test_square_ends();
 	test_facts();
 	test_languages();
 

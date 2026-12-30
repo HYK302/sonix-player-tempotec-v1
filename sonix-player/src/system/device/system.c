@@ -2206,9 +2206,9 @@ static void *input_thread_func(void *arg) {
 			if (ev.code == KEY_POWER) {
 				power_wake_started_on_press = false;
 				power_press_seen = true;
-				if (!combo && !power_screen_is_on()) {
+				if (!combo && (!power_screen_is_on() || power_second_press_due())) {
 					power_wake_started_on_press = true;
-					power_notify_power_button();
+					power_notify_power_key();
 				}
 			}
 
@@ -2299,7 +2299,7 @@ static void *input_thread_func(void *arg) {
 				if (had_press && !long_press_done && !combo && !power_wake_started_on_press) {
 					// Short press: the screen toggle. A wake from the dark
 					// screen was already queued on key-down.
-					power_notify_power_button();
+					power_notify_power_key();
 				}
 				power_wake_started_on_press = false;
 			}

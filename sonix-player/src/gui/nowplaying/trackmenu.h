@@ -26,6 +26,11 @@ void trackmenu_show_items(lv_obj_t *anchor, const popover_item_t *items, int cou
 // are the queue.
 void trackmenu_open_queue(void);
 
+// "Show album" for the playing track, and the records of its artist (with a
+// choice at `anchor` when it names several). Backing out returns to the player.
+void trackmenu_show_album(void);
+void trackmenu_show_artist_albums(lv_obj_t *anchor);
+
 // Opens the A-B loop menu: mark point A, mark point B, clear the loop. The
 // second menu of the player's overflow menu (the row that opens it is in the
 // track tables above), and the audiobook menu's own row opens the same one.

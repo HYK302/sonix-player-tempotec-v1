@@ -421,6 +421,12 @@ static void request_next(void) {
 	coverloader_request_screensaver(next_file, screen_w, screen_h, screen_w, DEFAULT_STRIP_H);
 }
 
+void screensaver_expect(void) {
+	if (saver && enabled) {
+		request_next();
+	}
+}
+
 // Takes delivery of a finished decode, if there is one. Cheap and non-blocking:
 // called at every wake and on the tick while the screensaver is up.
 static void collect_next(void) {

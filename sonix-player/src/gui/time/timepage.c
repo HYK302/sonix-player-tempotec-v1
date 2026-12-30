@@ -514,7 +514,6 @@ static void ring_quiet(void) {
 	if (ringing) {
 		ringing = false;
 		alarmsound_stop();
-		power_dock_dim(true);
 		power_notify_activity(); // the full screen timeout from here
 		lv_display_trigger_activity(lv_display_get_default());
 	}
@@ -570,7 +569,6 @@ static void ring_open(alarmclock_event_t event) {
 	videoplayer_ui_suspend(); // a video is drawn over everything LVGL draws
 	lv_obj_set_hidden(veil, false);
 	power_screen_on();
-	power_dock_dim(false); // over the charging clock: at the usual brightness while it rings
 	lv_obj_move_foreground(veil); // over the screensaver that the wake brought up
 	theme_glass_dialog(ring_card);
 

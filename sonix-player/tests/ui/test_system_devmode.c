@@ -51,6 +51,7 @@
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/topbar.h"
+#include "src/gui/time/chargeclock.h"
 #include "src/gui/shell/volumereadout.h"
 #include "src/system/addons/addons.h"
 #include "src/system/audio/alsa-controls.h"
@@ -114,6 +115,8 @@ lv_obj_t *sdhealthpage_init(gui_config_t *cfg) {
 	return lv_obj_create(NULL);
 }
 void fwupdate_show(void) {}
+static int files_opened;
+void filespage_open(void) { files_opened++; }
 bool ota_auto_enabled(void) { return true; }
 void ota_auto_set_enabled(bool on) { (void)on; }
 void confirm_show(const char *title, const char *message, const char *ok_label,
@@ -146,6 +149,8 @@ bool read_battery_charging(void) { return false; }
 // -- settings.c dependency stubs ---------------------------------------------
 
 void timeset_show(void) {}
+bool chargeclock_get_enabled(void) { return true; }
+void chargeclock_set_enabled(bool on) { (void)on; }
 void language_bind_menu_row(lv_obj_t *row) { (void)row; }
 static int kb_style_refresh_calls;
 void keyboard_refresh_type(void) {}
@@ -327,6 +332,11 @@ int main(int argc, char **argv) {
 	// Match gui.c init order: settings_init() before systempage_init().
 	settings_init(&cfg);
 	systempage_init(&cfg);
+
+	lv_obj_t *files_row = find_row_by_label(systempage_screen, "file_explorer");
+	assert(files_row);
+	lv_obj_send_event(files_row, LV_EVENT_CLICKED, NULL);
+	assert(files_opened == 1);
 
 	lv_obj_t *devoptions_row = find_row_by_label(settings_screen, "developer_options");
 	lv_obj_t *settings_container = lv_obj_get_parent(devoptions_row);

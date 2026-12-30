@@ -85,6 +85,18 @@ static void back_to_player(void) {
 	lv_obj_update_layout(player_screen);
 }
 
+// The two pages a tap leads to, which take the player down as the real ones do.
+static int albums, artists;
+void trackmenu_show_album(void) {
+	albums++;
+	player_sheet_close(false);
+}
+void trackmenu_show_artist_albums(lv_obj_t *anchor) {
+	assert(anchor == song_artist_label);
+	artists++;
+	player_sheet_close(false);
+}
+
 // Three things the player translation unit reaches that the queue has no
 // business touching. The gesture reads the queue's length, never its contents.
 static bool casting;
@@ -176,6 +188,87 @@ static int rows_tapped;
 static void queue_row_cb(lv_event_t *e) {
 	(void)e;
 	rows_tapped++;
+}
+
+static void run_timers(int ms) {
+	lv_tick_inc((uint32_t)ms);
+	lv_timer_handler();
+}
+
+static void check_taps(lv_indev_t *indev) {
+	tap_attach(cover_panel, sleeve_tapped_cb);
+	song_artist_label = lv_label_create(player_screen);
+	lv_label_set_text(song_artist_label, "Somebody");
+	lv_obj_set_pos(song_artist_label, 20, 270);
+	lv_obj_set_width(song_artist_label, 200);
+	player_sheet_attach_drag(song_artist_label, false);
+	tap_attach(song_artist_label, artist_tapped_cb);
+	albums = artists = 0;
+	int queue_before = opened;
+
+	// A tap on the picture is the record, on the name the artist, beside them nothing.
+	run_timers(1000);
+	back_to_player();
+	press_and_lift(indev, centre_x, centre_y);
+	assert(albums == 1 && !sheet_open);
+	run_timers(1000);
+	back_to_player();
+	press_and_lift(indev, 60, 276);
+	assert(artists == 1 && albums == 1);
+	run_timers(1000);
+	back_to_player();
+	press_and_lift(indev, 10, 10);
+	assert(albums == 1 && artists == 1 && sheet_open);
+
+	// The hold stays the queue's.
+	run_timers(1000);
+	hold_centre(indev);
+	assert(opened == queue_before + 1 && albums == 1);
+
+	// Swipes, either way and on either: not a tap.
+	static const int SWIPES[][2] = {{30, 0}, {-30, 0}, {0, 30}};
+	for (int i = 0; i < 6; i++) {
+		int x = centre_x, y = i < 3 ? centre_y : 276;
+		run_timers(1000);
+		back_to_player();
+		read_at(indev, x, y, LV_INDEV_STATE_PRESSED);
+		read_at(indev, x + SWIPES[i % 3][0], y + SWIPES[i % 3][1], LV_INDEV_STATE_PRESSED);
+		read_at(indev, x + SWIPES[i % 3][0], y + SWIPES[i % 3][1], LV_INDEV_STATE_RELEASED);
+		assert(albums == 1 && artists == 1);
+	}
+
+	// Nothing to lead to: a station, a book, a phone casting, the words on top.
+	bool *const modes[] = {&live_mode, &audiobook_mode, &casting};
+	for (int i = 0; i < 4; i++) {
+		run_timers(1000);
+		back_to_player();
+		if (i < 3) *modes[i] = true;
+		else lyrics_progress = 1;
+		press_and_lift(indev, centre_x, centre_y);
+		run_timers(1000);
+		press_and_lift(indev, 60, 276);
+		assert(albums == 1 && artists == 1);
+		if (i < 3) *modes[i] = false;
+		else lyrics_progress = 0;
+	}
+
+	// Album Art Max: one tap after a moment, two taps never.
+	layout_aam_now = true;
+	run_timers(1000);
+	back_to_player();
+	press_and_lift(indev, centre_x, centre_y);
+	assert(albums == 1);
+	run_timers(TAP_WAIT_MS + 10);
+	assert(albums == 2 && !tap_timer);
+	run_timers(1000);
+	back_to_player();
+	press_and_lift(indev, centre_x, centre_y);
+	run_timers(100);
+	press_and_lift(indev, centre_x, centre_y);
+	run_timers(1000);
+	assert(albums == 2 && !tap_timer && sheet_open);
+	layout_aam_now = false;
+	printf("taps: ok\n");
 }
 
 // Dialog frost is a no-op here: these suites substitute the theme engine.
@@ -405,6 +498,7 @@ int main(int argc, char **argv) {
 	assert(opened == 4);
 	read_at(indev, centre_x, centre_y, LV_INDEV_STATE_RELEASED);
 
+	check_taps(indev);
 	printf("sleeve hold: ok\n");
 	return 0;
 }

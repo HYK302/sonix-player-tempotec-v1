@@ -1476,6 +1476,40 @@ static void open_tidal_artist_cb(void *user) {
 	switcher_set_player_return(tidal_list_screen);
 }
 
+void trackmenu_show_album(void) { open_album_cb(NULL); }
+
+static void open_artist_albums(const char *name) {
+	player_sheet_close(false);
+	medialist_open(name, LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_ARTIST, name);
+	switcher_set_player_return(medialist_albums_screen);
+}
+
+static void open_artist_albums_choice_cb(void *user) { open_artist_albums(artist_choices[(intptr_t)user]); }
+
+void trackmenu_show_artist_albums(lv_obj_t *anchor) {
+	device_state_t state;
+	device_state_get(&state);
+	if (!state.current_file[0]) {
+		return;
+	}
+	if (tidalcache_owns(state.current_file)) {
+		open_tidal_artist_cb(NULL);
+		return;
+	}
+	int count = library_track_artists(state.current_file, artist_choices, SHOW_ARTIST_MAX);
+	if (!count) {
+		gui_notify_popup("trackmenu_no_artist");
+	} else if (count == 1) {
+		open_artist_albums(artist_choices[0]);
+	} else {
+		popover_item_t items[SHOW_ARTIST_MAX];
+		for (int i = 0; i < count; i++) {
+			items[i] = (popover_item_t){artist_choices[i], open_artist_albums_choice_cb, (void *)(intptr_t)i, false, true};
+		}
+		popover_show(anchor, items, count);
+	}
+}
+
 // "Keep on card": the streaming caches hold a track only for as long as they
 // feel like it, and a cache sweep or a card swap takes it back. This copies the
 // download that is already on the card into the library proper, where it stays
