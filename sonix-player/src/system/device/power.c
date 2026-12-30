@@ -2112,10 +2112,11 @@ static void panel_hold_tick(uint32_t now) {
 	}
 }
 
-// The picture is ready and the light still out: waits for as long as a second press
-// counts as one. Lit any sooner, the lock screen would be seen for an instant on
-// the way to the dock. Once lit, the next press is a first one again. The zero is
-// written at every step: an unblank may bring the backlight back late.
+// The panel is up, black and unlit: waits for as long as a second press counts as
+// one, before anything is drawn. The lock screen on the way to the dock would
+// otherwise be on the glass, to be seen by whatever light the driver lets through.
+// After this the next press is a first one again. The zero is written at every
+// step: an unblank may bring the backlight back late.
 static bool second_press_in_the_dark(void) {
 	for (;;) {
 		backlight_black();
@@ -2177,13 +2178,10 @@ void power_screen_on(void) {
 	if (g_wake_hook) {
 		(void)g_wake_hook();
 	}
-	if (g_dock_on_wake && !g_screen_on_hold) {
-		if (dock(true)) {
-			// Over what the hook put up. Into the framebuffer now, where the
-			// lock screen still is: the unblank presents what it finds there.
-			repaint_now();
-		}
-	}
+	// The lock screen drawn as the screen went dark is still in the framebuffer,
+	// and an unblank presents what it finds there: nothing, until it is known
+	// whether this wake is for the lock screen or for the dock.
+	display_blacken();
 
 	// --- The wake, in the order this panel needs it -----------------------
 	//
@@ -2233,6 +2231,9 @@ void power_screen_on(void) {
 		// No wake kick: the mode and the scan-out were never torn down, and
 		// re-arming them on a panel that is still running is a change to the
 		// timing of a live display for no reason.
+		if (g_dock_on_wake || second_press_in_the_dark()) {
+			(void)(!g_screen_on_hold && dock(true));
+		}
 		repaint_now();
 		// One scan-out, so the level comes up over the frame just drawn rather
 		// than over the one it replaced. One and not the blanked path's two:
@@ -2260,19 +2261,14 @@ void power_screen_on(void) {
 		if (g_cfg.blank_path) {
 			backlight_hold_for(WAKE_PANEL_SETTLE_MS + WAKE_PANEL_MARGIN_MS);
 		}
+		if (g_dock_on_wake || second_press_in_the_dark()) {
+			(void)(!g_screen_on_hold && dock(true));
+		}
 		wake_repaint();
 
 		// Hold at zero until the controller has carried the fresh frame out to
 		// the panel -- the moment before this is when the reset white could show.
 		backlight_hold_until_panel_shows();
-	}
-	if (!g_docked && second_press_in_the_dark() && !g_screen_on_hold && dock(true)) {
-		repaint_now();
-		if (panel_was_held) {
-			(void)display_wait_vsync(2);
-		} else {
-			backlight_hold_until_panel_shows();
-		}
 	}
 	// The picture is on the glass. Restore brightness in one write rather than
 	// adding a visible fade to every wake. Do not shorten the guarded panel

@@ -81,6 +81,10 @@ void power_init(const power_config_t *cfg, lv_display_t *disp);
 void display_wake_begin(lv_display_t *disp);
 void display_wake_end(lv_display_t *disp);
 
+// Wipes the framebuffer, so that an unblank has nothing to show until the next
+// repaint. A no-op where main.c does not own the pages.
+void display_blacken(void);
+
 // Blocks until the display controller has finished `frames` more scan-outs,
 // so the frame last flushed is known to have reached the panel. True when the
 // driver answered; false when it cannot be asked (the plain fbdev fallback,
