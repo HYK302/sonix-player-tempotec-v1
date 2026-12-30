@@ -13,7 +13,6 @@
 #include "src/gui/games/game2048.h"
 #include "src/gui/games/snake.h"
 #include "src/gui/gearboy/gearboypage.h"
-#include "src/gui/library/filespage.h"
 #include "src/gui/notes/notes.h"
 #include "src/gui/tapedeck/tapedeck.h"
 #include "src/gui/tagmanager/tagmanager.h"
@@ -68,9 +67,6 @@ static bool more_tokyo_icon(const char *label, const lv_image_dsc_t **icon, them
 	} else if (strcmp(label, "weather") == 0) {
 		*icon = &icon_weather_glyph;
 		*tone = THEME_SEMANTIC_BLUE;
-	} else if (strcmp(label, "file_explorer") == 0) {
-		*icon = &icon_folder;
-		*tone = THEME_SEMANTIC_BLUE;
 	} else if (strcmp(label, "flappy_bird") == 0) {
 		*icon = &icon_bird;
 		*tone = THEME_SEMANTIC_PURPLE;
@@ -87,8 +83,6 @@ static bool more_tokyo_icon(const char *label, const lv_image_dsc_t **icon, them
 		*icon = &icon_calculator;
 		*tone = THEME_SEMANTIC_CYAN;
 	} else if (strcmp(label, "Tag Manager") == 0) {
-		// Editing metadata, not opening another folder: the pencil keeps this
-		// row distinct from File Manager in the compact list too.
 		*icon = &icon_tag_manager;
 		*tone = THEME_SEMANTIC_CYAN;
 	} else if (strcmp(label, "notes") == 0) {
@@ -122,25 +116,8 @@ static void more_list_add_entry(const grid_entry_t *entry) {
 	}
 }
 
-// The rows in the order the page shows them: File Manager near the top on the
-// short V1 screen, where the bottom of a long list otherwise falls below the
-// initial viewport, then everything else in declaration order.
 static void more_list_add_entries(const grid_entry_t *entries, int count) {
-	static const char *const priority_labels[] = {"dac", "file_explorer"};
-
-	for (size_t p = 0; p < sizeof(priority_labels) / sizeof(priority_labels[0]); p++) {
-		for (int i = 0; i < count; i++) {
-			if (strcmp(entries[i].label, priority_labels[p]) == 0) {
-				more_list_add_entry(&entries[i]);
-				break;
-			}
-		}
-	}
-
 	for (int i = 0; i < count; i++) {
-		if (strcmp(entries[i].label, "dac") == 0 || strcmp(entries[i].label, "file_explorer") == 0) {
-			continue;
-		}
 		more_list_add_entry(&entries[i]);
 	}
 }
@@ -177,12 +154,6 @@ static const grid_entry_t MORE_ENTRIES[] = {
 	// every time it is opened, so a book copied onto the card turns up
 	// without a restart.
 	{"books", &icon_menu_books, NULL, ebookpage_open},
-	// An action for the same reason the shelf is one: the listing is read
-	// when the page is entered, so a card that changed under the player
-	// shows what is on it now.
-	{"file_explorer", &icon_menu_file_explorer, NULL, filespage_open},
-	// Its own tile: two destinations that share a picture look like one
-	// destination typed twice, and the tag editor does not browse folders.
 	{"Tag Manager", &icon_menu_tag_manager, NULL, tagmanager_open},
 	{"tape_deck", &icon_menu_podcast, NULL, tapedeck_open},
 	// An action: the artwork is read from the resource tree on the way in.
@@ -195,8 +166,7 @@ static const grid_entry_t MORE_ENTRIES[] = {
 	{"2048", &icon_menu_game_2048, NULL, game2048_open},
 	{"snake", &icon_menu_game_snake, NULL, snake_open},
 	{"dino", &icon_menu_game_dino, NULL, dino_open},
-	// Both of these are actions rather than screens for the file
-	// manager's reason: the calculator repaints its display from the sum
+	// Both of these are actions rather than screens: the calculator repaints its display from the sum
 	// it was left holding, and the notes shelf reads the card.
 	{"calculator", &icon_menu_calculator, NULL, calculator_open},
 	{"notes", &icon_menu_notes, NULL, notes_open},
