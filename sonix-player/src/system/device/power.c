@@ -1845,8 +1845,10 @@ void power_set_button_hook(bool (*cb)(void)) { g_button_hook = cb; }
 
 static bool (*g_dock_hook)(bool show, bool asked);
 static bool g_docked;
-#define DOUBLE_PRESS_MS 400		 // from letting go of the button to pressing it again
+#define DOUBLE_PRESS_MS 300		 // from letting go of the button to pressing it again
 #define DOUBLE_PRESS_WAKE_MS 500 // from pressing it to pressing it again
+#define WAKE_LOOK_MS 350		 // a wake stays dark this long after the press, for a second one,
+#define WAKE_LOOK_MAX_MS 100	 // but never this much longer than it takes anyway
 static bool g_dock_asked; // by the power button: the cable has no say in it
 static bool g_dock_on_wake;
 static int g_dock_no_cable;
@@ -1907,16 +1909,37 @@ static void screen_idle_tick(uint32_t input_idle, bool usb_now) {
 	power_screen_off();
 }
 
-// One press puts the screen out or lights it, at once. A second right after it
-// brings the dock up: on a screen that went dark with the first, lit again with
-// the dock already there.
+static lv_timer_t *g_press_timer; // running while a press waits for a second one
+
+static void press_timer_stop(void) {
+	if (g_press_timer) {
+		lv_timer_delete(g_press_timer);
+		g_press_timer = NULL;
+	}
+}
+
+// Nothing followed: the press was a single one, and puts the screen out.
+static void press_alone_cb(lv_timer_t *timer) {
+	(void)timer;
+	press_timer_stop();
+	pthread_mutex_lock(&g_lock);
+	bool another = g_power_button_pending; // in time after all, and about to be taken
+	pthread_mutex_unlock(&g_lock);
+	if (g_screen_on && !another) {
+		power_screen_off();
+	}
+}
+
+// One press puts the screen out or lights it, two bring the dock up. Going dark
+// waits for the second press, so that the dock follows the page directly.
 static void take_power_button(bool twice) {
-	if (!twice) {
-		power_toggle_screen();
-	} else if (!g_screen_on) {
-		g_dock_on_wake = true;
+	press_timer_stop();
+	if (!g_screen_on) {
+		g_dock_on_wake = twice;
 		power_screen_on();
 		g_dock_on_wake = false;
+	} else if (!twice) {
+		g_press_timer = lv_timer_create(press_alone_cb, DOUBLE_PRESS_MS, NULL);
 	} else if (g_docked) {
 		g_dock_asked = true;
 	} else if (!g_screen_on_hold) { // held: something is up that has to be read
@@ -1930,6 +1953,7 @@ void power_screen_off(void) {
 		return;
 	}
 	g_screen_on = false;
+	press_timer_stop();
 	if (g_docked) {
 		g_docked = false;
 		g_dock_hook(false, false);
@@ -2090,6 +2114,27 @@ static void panel_hold_tick(uint32_t now) {
 	}
 }
 
+// The picture is ready and the light still out: whether the second press has come
+// meanwhile, or comes in the next moment. Lit first, the lock screen would be
+// seen for an instant on the way to the dock.
+static bool second_press_in_the_dark(void) {
+	uint32_t ready = lv_tick_get();
+	for (;;) {
+		uint32_t now = lv_tick_get();
+		pthread_mutex_lock(&g_lock);
+		bool twice = g_power_key_twice;
+		bool look = g_power_key_window == DOUBLE_PRESS_WAKE_MS && now - g_power_key_at < WAKE_LOOK_MS;
+		if (twice) {
+			g_power_key_twice = g_power_button_pending = false; // taken here
+		}
+		pthread_mutex_unlock(&g_lock);
+		if (twice || !look || now - ready >= WAKE_LOOK_MAX_MS) {
+			return twice;
+		}
+		usleep(10000);
+	}
+}
+
 void power_screen_on(void) {
 	waveform_set_screen_on(true);
 	if (g_screen_on) {
@@ -2132,7 +2177,11 @@ void power_screen_on(void) {
 		(void)g_wake_hook();
 	}
 	if (g_dock_on_wake && !g_screen_on_hold) {
-		dock(true); // over what the hook put up, and like it before the first frame
+		if (dock(true)) {
+			// Over what the hook put up. Into the framebuffer now, where the
+			// lock screen still is: the unblank presents what it finds there.
+			repaint_now();
+		}
 	}
 
 	// --- The wake, in the order this panel needs it -----------------------
@@ -2215,6 +2264,14 @@ void power_screen_on(void) {
 		// Hold at zero until the controller has carried the fresh frame out to
 		// the panel -- the moment before this is when the reset white could show.
 		backlight_hold_until_panel_shows();
+	}
+	if (!g_docked && second_press_in_the_dark() && !g_screen_on_hold && dock(true)) {
+		repaint_now();
+		if (panel_was_held) {
+			(void)display_wait_vsync(2);
+		} else {
+			backlight_hold_until_panel_shows();
+		}
 	}
 	// The picture is on the glass. Restore brightness in one write rather than
 	// adding a visible fade to every wake. Do not shorten the guarded panel
