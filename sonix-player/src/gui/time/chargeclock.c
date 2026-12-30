@@ -27,58 +27,67 @@
 // steps, both in the pixels of the panel:
 //
 //   face    everything that stands still. The texts are LVGL labels on a page
-//           of their own that is never shown, photographed on its side; the dial
-//           and the two small pictures are drawn here.
-//   frame   what is on the glass: the face with the hands over it.
+//           of their own that is never shown, photographed on its side; the
+//           small pictures and the unlit segments are drawn here.
+//   frame   what is on the glass: the face with the lit segments over it.
 //
-// Twenty times a second the box around the second hand is put back from the
-// face and drawn again, and only that box goes to the panel. The hands have soft
-// edges and positions finer than a pixel, which is what makes the second hand
-// glide: its tip moves less than half a pixel at a time.
+// Twice a second the time is looked at. A digit that has changed is put back from
+// the face and lit anew, and only its box goes to the panel.
 
-#define SWEEP_MS 50
-#define FACTS_MS 1000 // the texts are looked at this often
-#define SLOW_S 5	  // and the hour and minute hands moved this often
+#define FACTS_MS 900 // the texts are looked at no more often than this
 
-// How far the hands reach, in radii of the dial.
-#define HOUR_END 0.70f
-#define MINUTE_END 0.86f
-#define SECOND_END 0.93f
-#define SECOND_TAIL -0.20f
+// The display, in pixels of a picture 240 high: hours and minutes large, the
+// seconds small at their foot.
+#define BIG_W 46
+#define BIG_H 100
+#define BIG_PEN 10.5f
+#define BIG_GAP 9
+#define COLON_W 26
+#define SMALL_W 21
+#define SMALL_H 42
+#define SMALL_PEN 4.6f
+#define SMALL_GAP 5
+#define SMALL_FROM 12 // the last minute to the first second
+#define LEAN 0.09f	  // to the right, for every pixel up
 
 #define COLOR_GROUND lv_color_black()
 
 // Everything on it is the theme's accent, brighter or dimmer. In percent.
-#define COLOR_HANDS shade(100)
-#define COLOR_MARKS shade(85)
-#define COLOR_TICKS shade(45)
+#define COLOR_LIT shade(100)
+#define COLOR_UNLIT shade(11)
 #define COLOR_DATE shade(75)
 #define COLOR_QUIET shade(50)
 
 static lv_obj_t *root;	  // on the top layer, over whatever page is open
 static lv_obj_t *picture; // shows `frame`; there only while the clock is
 static lv_draw_buf_t *face, *frame;
-static lv_timer_t *sweep_timer;
+static lv_timer_t *tick_timer;
 
 static lv_obj_t *stage; // a screen that is never loaded: the texts, upright
-static lv_obj_t *sheet, *date_label, *percent_label, *alarm_label, *weather_label;
-static lv_obj_t *digits; // one number of the dial at a time, large; see draw_number()
+static lv_obj_t *sheet, *date_label, *percent_label, *alarm_label, *weather_label, *half_label;
 
 static int wide, high; // the picture as it is looked at: 320 x 240
 static float unit;	   // one pixel of that size
-static float mid_x, mid_y, dial_r;
 static bool turned; // "Rotate screen" turns the whole panel, so this turns back
 
 typedef struct {
 	char date[64], percent[8], alarm[64], weather[16];
+	char half[4]; // of the day: AM, PM, or nothing with 24 hours
 	const lv_image_dsc_t *weather_picture; // NULL: nothing to tell
 	int level; // of the battery, -1 unknown
 	bool charging;
 } facts_t;
 static facts_t shown;
 static uint32_t facts_at;
-static int slow_shown;
-static lv_area_t second_box;
+
+// What is lit: a bit for each segment, the top one first, then round clockwise,
+// the middle one last.
+#define DIGITS 6
+typedef struct {
+	uint8_t digit[DIGITS]; // hours, minutes, seconds
+	bool colon;
+} lit_t;
+static lit_t lit_shown;
 
 static lv_color_t shade(int percent) {
 	return lv_color_mix(theme()->accent, COLOR_GROUND, (uint8_t)(percent * 255 / 100));
@@ -167,47 +176,89 @@ static void ring(lv_draw_buf_t *buf, const lv_area_t *clip, float cx, float cy, 
 	}
 }
 
-// A point `r` from the middle of the dial, `turns` round from twelve.
-static void on_dial(float turns, float r, float *x, float *y) {
-	float a = turns * 2.0f * (float)M_PI;
-	*x = mid_x + r * sinf(a);
-	*y = mid_y - r * cosf(a);
+// ---------------------------------------------------------------------------
+// The digits
+// ---------------------------------------------------------------------------
+
+typedef struct {
+	float x, y, w, h, pen; // the outside, before it leans
+} cell_t;
+
+static float mid_y(void) { return (float)(high - 1) / 2; }
+
+static float left_edge(void) {
+	const float all = 4 * BIG_W + 2 * BIG_GAP + COLON_W + SMALL_FROM + 2 * SMALL_W + SMALL_GAP;
+	return ((float)(wide - 1) - all * unit) / 2;
 }
 
-// A bar along a radius of the dial, `from` to `to` from the middle, with ends
-// cut square.
-static void bar(lv_draw_buf_t *buf, const lv_area_t *clip, float turns, float from, float to, float thick, lv_color_t c) {
-	float ax, ay, bx, by;
-	on_dial(turns, from, &ax, &ay);
-	on_dial(turns, to, &bx, &by);
-	lv_area_t box = box_of(ax, ay, bx, by, thick / 2 + 1);
-	if (!cut(&box, clip)) {
-		return;
+static cell_t cell_of(int i) {
+	float x = i * BIG_W + (i + 1) / 2 * BIG_GAP + i / 2 * COLON_W, foot = mid_y() + BIG_H * unit / 2;
+	if (i < 4) {
+		return (cell_t){left_edge() + x * unit, foot - BIG_H * unit, BIG_W * unit, BIG_H * unit, BIG_PEN * unit};
 	}
-	float ux = (bx - ax) / (to - from), uy = (by - ay) / (to - from);
+	x = 4 * BIG_W + 2 * BIG_GAP + COLON_W + SMALL_FROM + (i - 4) * (SMALL_W + SMALL_GAP);
+	return (cell_t){left_edge() + x * unit, foot - SMALL_H * unit, SMALL_W * unit, SMALL_H * unit, SMALL_PEN * unit};
+}
+
+static cell_t colon_cell(void) {
+	const float aside = 6; // clear of the digits
+	return (cell_t){left_edge() + (2 * BIG_W + BIG_GAP + aside) * unit, mid_y() - BIG_H * unit / 2, (COLON_W - 2 * aside) * unit,
+					BIG_H * unit, BIG_PEN * unit};
+}
+
+static lv_area_t box_of_cell(const cell_t *c) {
+	float up = (mid_y() - c->y) * LEAN, down = (mid_y() - c->y - c->h) * LEAN;
+	return box_of(c->x + down, c->y, c->x + c->w + up, c->y + c->h, 1);
+}
+
+// A bar with its middle at (cx, cy), reaching `reach` from there to its points,
+// along the line of writing or across it. The points are cut at 45 degrees, so two
+// that meet at a corner leave a slit between them.
+static void segment(lv_draw_buf_t *buf, float cx, float cy, float reach, float pen, bool upright, lv_color_t c) {
+	float rx = upright ? pen / 2 : reach, ry = upright ? reach : pen / 2;
+	float shift = (mid_y() - cy) * LEAN, more = ry * LEAN + 1;
+	lv_area_t box = box_of(cx + shift - rx, cy - ry, cx + shift + rx, cy + ry, more);
 	for (int y = box.y1; y <= box.y2; y++) {
 		for (int x = box.x1; x <= box.x2; x++) {
-			float ex = (float)x - ax, ey = (float)y - ay;
-			float along = ex * ux + ey * uy, across = fabsf(ex * uy - ey * ux);
-			float ends = LV_MIN(along, to - from - along) + 0.5f, sides = thick / 2 + 0.5f - across;
-			if (ends > 0 && sides > 0) {
-				// No side can cover more of a pixel than the bar is wide.
-				blend(pixel(buf, x, y), c, LV_MIN(ends, 1.0f) * LV_MIN(LV_MIN(sides, 1.0f), thick));
+			float dx = fabsf((float)x - (mid_y() - (float)y) * LEAN - cx), dy = fabsf((float)y - cy);
+			float across = upright ? dx : dy;
+			float cover = 0.5f - fmaxf(across - pen / 2, (dx + dy - reach) * 0.7071f);
+			if (cover > 0) {
+				blend(pixel(buf, x, y), c, LV_MIN(cover, 1.0f));
 			}
 		}
 	}
 }
 
-// ---------------------------------------------------------------------------
-// The hands
-// ---------------------------------------------------------------------------
+// The middle of segment `s` of a digit.
+static void segment_at(const cell_t *c, int s, float *x, float *y) {
+	static const uint8_t COLUMN[7] = {1, 2, 2, 1, 0, 0, 1}, ROW[7] = {0, 1, 3, 4, 3, 1, 2}; // in halves and quarters
+	*x = c->x + c->pen / 2 + (c->w - c->pen) * (float)COLUMN[s] / 2;
+	*y = c->y + c->pen / 2 + (c->h - c->pen) * (float)ROW[s] / 4;
+}
 
-typedef struct {
-	float hour, minute, second; // turns from twelve
-	int slow;					// changes when the first two are due to move
-} hands_t;
+static void draw_digit(lv_draw_buf_t *buf, const cell_t *c, uint8_t segments, lv_color_t color) {
+	for (int s = 0; s < 7; s++) {
+		if (segments & 1 << s) {
+			float x, y, slit = 0.08f * c->pen + 0.3f * unit;
+			bool upright = s != 0 && s != 3 && s != 6;
+			segment_at(c, s, &x, &y);
+			segment(buf, x, y, (upright ? (c->h - c->pen) / 4 : (c->w - c->pen) / 2) - slit, c->pen, upright, color);
+		}
+	}
+}
 
-static bool read_hands(hands_t *h) {
+static void draw_colon(lv_draw_buf_t *buf, lv_color_t color) {
+	cell_t c = colon_cell();
+	lv_area_t all = whole();
+	for (int side = -1; side <= 1; side += 2) {
+		float y = mid_y() + (float)side * c.h * 0.17f, x = c.x + c.w / 2 + (mid_y() - y) * LEAN;
+		line(buf, &all, x, y, x, y, 1.1f * c.pen, color);
+	}
+}
+
+static bool read_time(lit_t *lit) {
+	static const uint8_t SEGMENTS[10] = {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f};
 	struct timespec ts;
 	struct tm t;
 	if (clock_gettime(CLOCK_REALTIME, &ts) != 0) {
@@ -217,47 +268,66 @@ static bool read_hands(hands_t *h) {
 	if (!localtime_r(&now, &t)) {
 		return false;
 	}
-	h->second = ((float)t.tm_sec + (float)ts.tv_nsec / 1e9f) / 60.0f;
-	h->slow = ((t.tm_hour * 60 + t.tm_min) * 60 + t.tm_sec) / SLOW_S;
-	float minutes = (float)t.tm_min + (float)(t.tm_sec / SLOW_S * SLOW_S) / 60.0f;
-	h->minute = minutes / 60.0f;
-	h->hour = ((float)(t.tm_hour % 12) + minutes / 60.0f) / 12.0f;
+	bool h24 = clock_use_24h();
+	int hour = h24 ? t.tm_hour : t.tm_hour % 12 ? t.tm_hour % 12 : 12;
+	int number[3] = {hour, t.tm_min, t.tm_sec};
+	memset(lit, 0, sizeof(*lit)); // compared whole
+	for (int i = 0; i < DIGITS; i++) {
+		lit->digit[i] = SEGMENTS[i % 2 ? number[i / 2] % 10 : number[i / 2] / 10 % 10];
+	}
+	if (!h24 && hour < 10) {
+		lit->digit[0] = 0;
+	}
+	lit->colon = ts.tv_nsec < 500000000L;
+	// Next at the coming half second.
+	lv_timer_set_period(tick_timer, 501 - (uint32_t)(ts.tv_nsec / 1000000L) % 500);
 	return true;
 }
 
-static void second_ends(const hands_t *h, float *ax, float *ay, float *bx, float *by) {
-	on_dial(h->second, SECOND_TAIL * dial_r, ax, ay);
-	on_dial(h->second, SECOND_END * dial_r, bx, by);
-}
-
-static lv_area_t box_of_second(const hands_t *h) {
-	float ax, ay, bx, by;
-	second_ends(h, &ax, &ay, &bx, &by);
-	return box_of(ax, ay, bx, by, 2 * unit + 1);
-}
-
-// An outline as far as `solid`, filled from there to the end.
-static void draw_hand(const lv_area_t *box, float turns, float solid, float end, float thick) {
-	bar(frame, box, turns, 0, end * dial_r, thick, COLOR_HANDS);
-	bar(frame, box, turns, 0, solid * dial_r, thick - 2.2f * unit, COLOR_GROUND);
-}
-
-static void paint_frame(const hands_t *h, const lv_area_t *box) {
+// The face again where `c` is, or with NULL everywhere. Along the lean: a square
+// box around one digit has corners of the next one in it.
+static void put_back(const cell_t *c) {
+	lv_area_t all = c ? box_of_cell(c) : whole(), *box = &all;
 	for (int y = box->y1; y <= box->y2; y++) {
-		for (int x = box->x1; x <= box->x2; x++) {
+		int x1 = box->x1, x2 = box->x2;
+		if (c) {
+			float left = c->x + (mid_y() - (float)y) * LEAN;
+			x1 = LV_MAX(x1, (int)floorf(left - 1));
+			x2 = LV_MIN(x2, (int)ceilf(left + c->w + 1));
+		}
+		for (int x = x1; x <= x2; x++) {
 			*pixel(frame, x, y) = *pixel(face, x, y);
 		}
 	}
-	draw_hand(box, h->hour, 0.29f, HOUR_END, 7.0f * unit);
-	draw_hand(box, h->minute, 0.24f, MINUTE_END, 5.0f * unit);
-	line(frame, box, mid_x, mid_y, mid_x, mid_y, 11.0f * unit, COLOR_GROUND);
-	ring(frame, box, mid_x, mid_y, 5.5f * unit, 1.2f * unit, COLOR_HANDS);
-	bar(frame, box, h->second, SECOND_TAIL * dial_r, SECOND_END * dial_r, 1.4f * unit, COLOR_HANDS);
-	line(frame, box, mid_x, mid_y, mid_x, mid_y, 4.6f * unit, COLOR_HANDS);
-
 	lv_area_t on_panel = turned ? (lv_area_t){box->y1, wide - 1 - box->x2, box->y2, wide - 1 - box->x1}
 								: (lv_area_t){high - 1 - box->y2, box->x1, high - 1 - box->y1, box->x2};
 	lv_obj_invalidate_area(picture, &on_panel);
+}
+
+// Lights what differs from `lit_shown`, or with `all` everything.
+static void paint_frame(const lit_t *lit, bool all) {
+	if (all) {
+		put_back(NULL);
+	}
+	for (int i = 0; i < DIGITS; i++) {
+		if (all || lit->digit[i] != lit_shown.digit[i]) {
+			cell_t c = cell_of(i);
+			if (!all) {
+				put_back(&c);
+			}
+			draw_digit(frame, &c, lit->digit[i], COLOR_LIT);
+		}
+	}
+	if (all || lit->colon != lit_shown.colon) {
+		cell_t c = colon_cell();
+		if (!all) {
+			put_back(&c);
+		}
+		if (lit->colon) {
+			draw_colon(frame, COLOR_LIT);
+		}
+	}
+	lit_shown = *lit;
 }
 
 // ---------------------------------------------------------------------------
@@ -298,7 +368,7 @@ static void capitals(char *out, size_t size, const char *in) {
 
 static void read_facts(facts_t *f) {
 	memset(f, 0, sizeof(*f)); // compared whole
-	struct tm now;
+	struct tm now = {0};
 	char text[64];
 	if (alarmclock_now(&now)) {
 		datetext_format(&now, text, sizeof(text));
@@ -321,6 +391,10 @@ static void read_facts(facts_t *f) {
 		char at[16];
 		clock_format_hm(at, sizeof(at), hour, minute);
 		snprintf(f->alarm, sizeof(f->alarm), "%s %s", tr("alarm"), at);
+	}
+
+	if (!clock_use_24h()) {
+		snprintf(f->half, sizeof(f->half), "%s", now.tm_hour < 12 ? "AM" : "PM");
 	}
 
 	int degrees;
@@ -358,7 +432,7 @@ static void draw_battery(const lv_area_t *all, float right, float y) {
 		for (int pass = 0; pass < 2; pass++) { // a dark edge first, to part it from the battery
 			for (int i = 0; i < 3; i++) {
 				line(face, all, x + w / 2 + bolt[i][0] * unit, y + bolt[i][1] * unit, x + w / 2 + bolt[i + 1][0] * unit,
-					 y + bolt[i + 1][1] * unit, (pass ? 1.5f : 3.8f) * unit, pass ? COLOR_HANDS : COLOR_GROUND);
+					 y + bolt[i + 1][1] * unit, (pass ? 1.5f : 3.8f) * unit, pass ? COLOR_LIT : COLOR_GROUND);
 			}
 		}
 	}
@@ -375,80 +449,6 @@ static void draw_alarm(const lv_area_t *all, float cx, float cy) {
 	}
 }
 
-// A number `size` high with its middle at (cx, cy), `turns` round. There is no
-// font small enough and none that leans, so a large one is photographed and
-// brought down to size, sixteen samples to a pixel.
-static void draw_number(int number, float cx, float cy, float turns, float size, lv_color_t c) {
-	lv_label_set_text_fmt(digits, "%d", number);
-	lv_draw_buf_t *photo = lv_snapshot_take(digits, LV_COLOR_FORMAT_RGB565);
-	if (!photo) {
-		return;
-	}
-	int w = (int)photo->header.w, h = (int)photo->header.h;
-	const uint16_t *ink = (const uint16_t *)(const void *)photo->data;
-	int stride = (int)photo->header.stride / 2;
-	int x1 = w, y1 = h, x2 = -1, y2 = -1; // where the ink is: a line has room above and below
-	for (int y = 0; y < h; y++) {
-		for (int x = 0; x < w; x++) {
-			if ((ink[y * stride + x] >> 5 & 0x3f) > 0x1f) {
-				x1 = LV_MIN(x1, x);
-				x2 = LV_MAX(x2, x);
-				y1 = LV_MIN(y1, y);
-				y2 = LV_MAX(y2, y);
-			}
-		}
-	}
-	if (x2 >= 0) {
-		float scale = (float)(y2 - y1 + 1) / size;
-		float ox = (float)(x1 + x2) / 2, oy = (float)(y1 + y2) / 2;
-		float co = cosf(turns * 2.0f * (float)M_PI) * scale, si = sinf(turns * 2.0f * (float)M_PI) * scale;
-		lv_area_t box = box_of(cx, cy, cx, cy, hypotf((float)w, (float)h) / 2 / scale + 1);
-		for (int y = box.y1; y <= box.y2; y++) {
-			for (int x = box.x1; x <= box.x2; x++) {
-				int sum = 0;
-				for (int i = 0; i < 16; i++) {
-					float dx = (float)x - cx + (float)(i % 4) / 4 - 0.375f;
-					float dy = (float)y - cy + (float)(i / 4) / 4 - 0.375f;
-					int sx = (int)lroundf(ox + dx * co + dy * si), sy = (int)lroundf(oy - dx * si + dy * co);
-					if (sx >= 0 && sx < w && sy >= 0 && sy < h) {
-						sum += ink[sy * stride + sx] >> 5 & 0x3f;
-					}
-				}
-				if (sum) {
-					blend(pixel(face, x, y), c, (float)sum / (16 * 63));
-				}
-			}
-		}
-	}
-	lv_draw_buf_destroy(photo);
-}
-
-// After a wall clock of the seventies: 1 to 12 upright inside a thin circle, and
-// around it 13 to 24, leaning with the dial, each at a dot (two at the top).
-static void draw_dial(const lv_area_t *all) {
-	ring(face, all, mid_x, mid_y, dial_r, 1.0f * unit, COLOR_MARKS);
-	ring(face, all, mid_x, mid_y, dial_r - 2.6f * unit, 1.0f * unit, COLOR_TICKS);
-	ring(face, all, mid_x, mid_y, 0.725f * dial_r, 1.0f * unit, COLOR_TICKS);
-	for (int i = 0; i < 60; i++) {
-		float turns = (float)i / 60.0f;
-		bool hour = i % 5 == 0;
-		bar(face, all, turns, (hour ? 0.895f : 0.91f) * dial_r, 0.95f * dial_r, 1.0f * unit, hour ? COLOR_MARKS : COLOR_TICKS);
-		bar(face, all, turns, 0.64f * dial_r, 0.70f * dial_r, (hour ? 2.4f : 1.0f) * unit, hour ? COLOR_MARKS : COLOR_TICKS);
-	}
-	for (int i = 1; i <= 12; i++) {
-		float x, y, turns = (float)i / 12.0f;
-		on_dial(turns, 0.535f * dial_r, &x, &y);
-		draw_number(i, x, y, 0, 11.0f * unit, COLOR_MARKS);
-		// The lower ones stand on their heads, to be read from below.
-		on_dial(turns, 0.835f * dial_r, &x, &y);
-		draw_number(i + 12, x, y, i > 3 && i < 9 ? turns + 0.5f : turns, 7.0f * unit, COLOR_MARKS);
-		for (int dot = 0; dot < (i == 12 ? 2 : 1); dot++) {
-			on_dial(turns + (i == 12 ? (float)dot * 0.012f - 0.006f : 0), 0.762f * dial_r, &x, &y);
-			line(face, all, x, y, x, y, 3.0f * unit, COLOR_MARKS);
-		}
-	}
-}
-
 static float middle_y(lv_obj_t *label) {
 	return (float)(lv_obj_get_y(label) + lv_obj_get_height(label) / 2);
 }
@@ -459,14 +459,18 @@ static bool paint_face(void) {
 	lv_label_set_text(alarm_label, shown.alarm);
 	lv_label_set_text(weather_label, shown.weather);
 	lv_label_set_text(date_label, shown.date);
+	lv_label_set_text(half_label, shown.half);
 	lv_obj_set_style_text_color(date_label, COLOR_DATE, 0);
 	lv_obj_set_style_text_color(percent_label, COLOR_DATE, 0);
 	lv_obj_set_style_text_color(alarm_label, COLOR_DATE, 0);
 	lv_obj_set_style_text_color(weather_label, COLOR_DATE, 0);
+	lv_obj_set_style_text_color(half_label, COLOR_LIT, 0);
 	lv_obj_align(percent_label, LV_ALIGN_TOP_RIGHT, -edge, top);
 	lv_obj_align(date_label, LV_ALIGN_TOP_LEFT, edge, top);
 	lv_obj_align(alarm_label, LV_ALIGN_BOTTOM_LEFT, edge + (int)(19 * unit), -top);
 	lv_obj_align(weather_label, LV_ALIGN_BOTTOM_RIGHT, -edge, -top);
+	cell_t above = cell_of(4); // over the seconds, as high as the hours reach
+	lv_obj_set_pos(half_label, (int)(above.x + 4 * unit), (int)(mid_y() - BIG_H * unit / 2));
 	lv_obj_update_layout(sheet);
 	int battery_right = (int)lv_obj_get_x(percent_label) - (int)(5 * unit);
 
@@ -483,7 +487,11 @@ static bool paint_face(void) {
 	lv_draw_buf_destroy(photo);
 
 	lv_area_t all = whole();
-	draw_dial(&all);
+	for (int i = 0; i < DIGITS; i++) {
+		cell_t c = cell_of(i);
+		draw_digit(face, &c, 0x7f, COLOR_UNLIT);
+	}
+	draw_colon(face, COLOR_UNLIT);
 	if (shown.level >= 0) {
 		draw_battery(&all, (float)battery_right, middle_y(percent_label));
 	}
@@ -502,18 +510,15 @@ static bool paint_face(void) {
 // ---------------------------------------------------------------------------
 
 static bool paint_all(void) {
-	hands_t h;
-	if (!read_hands(&h) || !paint_face()) {
+	lit_t lit;
+	if (!read_time(&lit) || !paint_face()) {
 		return false;
 	}
-	lv_area_t all = whole();
-	paint_frame(&h, &all);
-	second_box = box_of_second(&h);
-	slow_shown = h.slow;
+	paint_frame(&lit, true);
 	return true;
 }
 
-static void sweep_cb(lv_timer_t *t) {
+static void tick_cb(lv_timer_t *t) {
 	(void)t;
 	if (lv_tick_elaps(facts_at) >= FACTS_MS) {
 		facts_at = lv_tick_get();
@@ -525,21 +530,10 @@ static void sweep_cb(lv_timer_t *t) {
 			return;
 		}
 	}
-	hands_t h;
-	if (!read_hands(&h)) {
-		return;
+	lit_t lit;
+	if (read_time(&lit)) {
+		paint_frame(&lit, false);
 	}
-	lv_area_t next = box_of_second(&h), box = second_box;
-	if (h.slow != slow_shown) {
-		slow_shown = h.slow;
-		box = box_of(mid_x, mid_y, mid_x, mid_y, MINUTE_END * dial_r + 4 * unit);
-	}
-	// Where the hand was as well as where it is going. They all but coincide,
-	// so one box around both costs next to nothing.
-	box = (lv_area_t){LV_MIN(box.x1, LV_MIN(next.x1, second_box.x1)), LV_MIN(box.y1, LV_MIN(next.y1, second_box.y1)),
-					  LV_MAX(box.x2, LV_MAX(next.x2, second_box.x2)), LV_MAX(box.y2, LV_MAX(next.y2, second_box.y2))};
-	second_box = next;
-	paint_frame(&h, &box);
 }
 
 static void drop_picture(void) {
@@ -561,7 +555,7 @@ static void close_clock(void) {
 	if (!picture) {
 		return;
 	}
-	lv_timer_pause(sweep_timer);
+	lv_timer_pause(tick_timer);
 	lv_obj_set_hidden(root, true);
 	drop_picture();
 	// Not when the screen is going dark: the wake sees to the video then.
@@ -590,7 +584,7 @@ static bool open_clock(bool asked) {
 			videoplayer_ui_suspend(); // a video is drawn over everything LVGL draws
 			lv_obj_set_hidden(root, false);
 			lv_obj_move_foreground(root);
-			lv_timer_resume(sweep_timer);
+			lv_timer_resume(tick_timer);
 			screensaver_expect(); // see touched_cb()
 			return true;
 		}
@@ -633,9 +627,6 @@ void chargeclock_init(gui_config_t *cfg) {
 	wide = (int)cfg->screen_height;
 	high = (int)cfg->screen_width;
 	unit = (float)high / 240.0f;
-	mid_x = (float)(wide - 1) / 2;
-	mid_y = (float)(high - 1) / 2 + unit;
-	dial_r = 96 * unit;
 
 	root = lv_obj_create(lv_layer_top());
 	lv_obj_remove_style_all(root);
@@ -657,11 +648,9 @@ void chargeclock_init(gui_config_t *cfg) {
 	percent_label = text_label(font);
 	alarm_label = text_label(font);
 	weather_label = text_label(font);
-	digits = lv_label_create(stage);
-	lv_obj_set_style_text_font(digits, &font_ui_28, 0);
-	lv_obj_set_style_text_color(digits, lv_color_white(), 0);
+	half_label = text_label(font);
 
-	sweep_timer = lv_timer_create(sweep_cb, SWEEP_MS, NULL);
-	lv_timer_pause(sweep_timer);
+	tick_timer = lv_timer_create(tick_cb, 500, NULL);
+	lv_timer_pause(tick_timer);
 	power_set_dock_hook(dock_cb);
 }
