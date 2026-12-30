@@ -1846,9 +1846,7 @@ void power_set_button_hook(bool (*cb)(void)) { g_button_hook = cb; }
 static bool (*g_dock_hook)(bool show, bool asked);
 static bool g_docked;
 #define DOUBLE_PRESS_MS 300		 // from letting go of the button to pressing it again
-#define DOUBLE_PRESS_WAKE_MS 500 // from pressing it to pressing it again
-#define WAKE_LOOK_MS 350		 // a wake stays dark this long after the press, for a second one,
-#define WAKE_LOOK_MAX_MS 100	 // but never this much longer than it takes anyway
+#define DOUBLE_PRESS_WAKE_MS 350 // from pressing it to pressing it again; the wake stays dark as long
 static bool g_dock_asked; // by the power button: the cable has no say in it
 static bool g_dock_on_wake;
 static int g_dock_no_cable;
@@ -2114,21 +2112,24 @@ static void panel_hold_tick(uint32_t now) {
 	}
 }
 
-// The picture is ready and the light still out: whether the second press has come
-// meanwhile, or comes in the next moment. Lit first, the lock screen would be
-// seen for an instant on the way to the dock.
+// The picture is ready and the light still out: waits for as long as a second press
+// counts as one. Lit any sooner, the lock screen would be seen for an instant on
+// the way to the dock. Once lit, the next press is a first one again. The zero is
+// written at every step: an unblank may bring the backlight back late.
 static bool second_press_in_the_dark(void) {
-	uint32_t ready = lv_tick_get();
 	for (;;) {
+		backlight_black();
 		uint32_t now = lv_tick_get();
 		pthread_mutex_lock(&g_lock);
 		bool twice = g_power_key_twice;
-		bool look = g_power_key_window == DOUBLE_PRESS_WAKE_MS && now - g_power_key_at < WAKE_LOOK_MS;
+		bool look = g_power_key_window == DOUBLE_PRESS_WAKE_MS && now - g_power_key_at <= DOUBLE_PRESS_WAKE_MS;
 		if (twice) {
 			g_power_key_twice = g_power_button_pending = false; // taken here
+		} else if (!look) {
+			g_power_key_window = 0;
 		}
 		pthread_mutex_unlock(&g_lock);
-		if (twice || !look || now - ready >= WAKE_LOOK_MAX_MS) {
+		if (twice || !look) {
 			return twice;
 		}
 		usleep(10000);
