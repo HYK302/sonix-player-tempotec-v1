@@ -10,6 +10,7 @@
 #include "src/gui/shell/confirm.h"
 #include "src/gui/shell/easteregg.h"
 #include "src/gui/fonts/fonts.h"
+#include "src/gui/library/filespage.h"
 #include "src/gui/settings/batteryprofilepage.h"
 #include "src/gui/settings/fwupdate.h"
 #include "src/gui/settings/ota_auto.h"
@@ -550,6 +551,11 @@ static void systempage_loaded_cb(lv_event_t *e) {
 	sync_devoptions_switch();
 }
 
+static void files_clicked_cb(lv_event_t *e) {
+	(void)e;
+	filespage_open();
+}
+
 void systempage_init(gui_config_t *cfg) {
 	// system-info.json was read at startup, before the display: the simulator
 	// sizes its window from the model named in it.
@@ -559,6 +565,9 @@ void systempage_init(gui_config_t *cfg) {
 
 	lv_obj_t *row = settingsrow_add(container, "system_about", NULL, switch_screen_cb, sysinfo_screen);
 	settingsrow_add_accent_icon(row, &icon_system_info);
+	// Through its own function: the folder is read again on every way in.
+	row = settingsrow_add(container, "file_explorer", NULL, files_clicked_cb, NULL);
+	settingsrow_add_accent_icon(row, &icon_folder);
 	lv_obj_t *profile = batteryprofilepage_init(cfg);
 	row = settingsrow_add(container, "battery_profile_title", NULL, switch_screen_cb, profile);
 	settingsrow_add_accent_icon(row, &icon_battery);
