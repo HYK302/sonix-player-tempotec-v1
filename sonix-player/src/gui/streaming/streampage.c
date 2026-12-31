@@ -27,6 +27,8 @@ lv_obj_t *stream_screen;
 // does not call for the volume keys. A station that is raised keeps its peaks from
 // clipping, see replaygain_raise_q15_s16(). One gain cannot even out the songs of a
 // station that does not do so itself.
+#define RADIO_FRANCE(id) "https://api.radiofrance.fr/livemeta/live/" #id "/transistor_musical_player"
+#define RADIO_PARADISE(channel) "http://api.radioparadise.com/api/now_playing?chan=" #channel
 static const struct {
 	const char *genre;
 	const char *name;
@@ -34,16 +36,22 @@ static const struct {
 	const char *codec;
 	int bitrate; // 0: not fixed
 	float gain_db;
+	const char *titles; // see radio_station_t; NULL where the stream names its songs
 } STATIONS[] = {
-	{"Eclectic", "Radio Paradise Main", "http://stream.radioparadise.com/flac", "FLAC", 0, -4.0f},
-	{"Eclectic", "Radio Paradise Mellow", "http://stream.radioparadise.com/mellow-flac", "FLAC", 0, -4.0f},
+	{"Eclectic", "Radio Paradise Main", "http://stream.radioparadise.com/flac",
+	 "FLAC", 0, -4.0f, RADIO_PARADISE(0)},
+	{"Eclectic", "Radio Paradise Mellow", "http://stream.radioparadise.com/mellow-flac",
+	 "FLAC", 0, -4.0f, RADIO_PARADISE(1)},
 	{"Eclectic", "Radio Calico", "https://stream.radio-calico.com/calico.mp3", "MP3", 192, -2.7f},
-	{"Eclectic", "FIP Main", "http://icecast.radiofrance.fr/fip-midfi.mp3", "MP3", 128, -1.7f},
+	{"Eclectic", "FIP Main", "http://icecast.radiofrance.fr/fip-midfi.mp3",
+	 "MP3", 128, -1.7f, RADIO_FRANCE(7)},
 	{"Eclectic", "Naim Radio", "http://mscp3.live-streams.nl:8360/flac.flac", "FLAC", 0, -6.8f},
 	{"Eclectic", "Linn Radio", "http://radio.linn.co.uk:8003/autodj", "MP3", 320, -5.6f},
 
-	{"eq_rock", "Radio Paradise Rock", "http://stream.radioparadise.com/rock-flac", "FLAC", 0, -3.9f},
-	{"eq_rock", "FIP Rock", "http://icecast.radiofrance.fr/fiprock-midfi.mp3", "MP3", 128, -0.9f},
+	{"eq_rock", "Radio Paradise Rock", "http://stream.radioparadise.com/rock-flac",
+	 "FLAC", 0, -3.9f, RADIO_PARADISE(2)},
+	{"eq_rock", "FIP Rock", "http://icecast.radiofrance.fr/fiprock-midfi.mp3",
+	 "MP3", 128, -0.9f, RADIO_FRANCE(64)},
 	{"eq_rock", "Classic Rock Florida HD", "http://vip2.fastcast4u.com/proxy/classicrockdoug?mp=/1",
 	 "MP3", 128, -11.8f},
 
@@ -55,7 +63,8 @@ static const struct {
 	{"Progressive", "Progzilla Radio", "https://listen.progzilla.com/listen/progzilla/live", "MP3", 320, -2.0f},
 
 	{"Metal", "SomaFM Metal Detector", "http://somafm.com/metal.pls", "MP3", 128, -9.8f},
-	{"Metal", "FIP Metal", "http://icecast.radiofrance.fr/fipmetal-midfi.mp3", "MP3", 128, -1.6f},
+	{"Metal", "FIP Metal", "http://icecast.radiofrance.fr/fipmetal-midfi.mp3",
+	 "MP3", 128, -1.6f, RADIO_FRANCE(77)},
 
 	{"70s", "SomaFM Left Coast 70s", "http://somafm.com/seventies320.pls", "MP3", 320, -2.0f},
 
@@ -66,7 +75,8 @@ static const struct {
 
 	{"eq_jazz", "Naim Jazz", "http://mscp3.live-streams.nl:8340/jazz-flac.flac", "FLAC", 0, -3.7f},
 	{"eq_jazz", "Linn Jazz", "http://radio.linn.co.uk:8000/autodj", "MP3", 320, -4.8f},
-	{"eq_jazz", "FIP Jazz", "http://icecast.radiofrance.fr/fipjazz-midfi.mp3", "MP3", 128, -2.1f},
+	{"eq_jazz", "FIP Jazz", "http://icecast.radiofrance.fr/fipjazz-midfi.mp3",
+	 "MP3", 128, -2.1f, RADIO_FRANCE(65)},
 	{"eq_jazz", "TSF Jazz Paris", "http://tsfjazz.ice.infomaniak.ch/tsfjazz-high.mp3", "MP3", 128, -4.6f},
 	{"eq_jazz", "WRTI 90.1 Jazz", "http://wrti-live.streamguys1.com/jazz-mp3", "MP3", 128, -4.1f},
 
@@ -75,7 +85,8 @@ static const struct {
 	{"Blues", "1.FM Absolute Blues Hits", "http://strm112.1.fm/blues_mobile_mp3", "MP3", 256, -8.8f},
 	{"Blues", "BluesWave Radio", "http://blueswave.radio:8002/blues320", "MP3", 320, -7.6f},
 
-	{"Soul", "FIP Groove", "http://icecast.radiofrance.fr/fipgroove-midfi.mp3", "MP3", 128, -2.1f},
+	{"Soul", "FIP Groove", "http://icecast.radiofrance.fr/fipgroove-midfi.mp3",
+	 "MP3", 128, -2.1f, RADIO_FRANCE(66)},
 	{"Soul", "SomaFM Seven Inch Soul", "http://somafm.com/7soul.pls", "MP3", 160, -6.6f},
 	{"Soul", "Luxfunk Radio", "http://luxfunkbroadcast.com/proxy/luxfunkradio/stream", "MP3", 192, -7.9f},
 
@@ -84,7 +95,8 @@ static const struct {
 
 	{"eq_classical", "Naim Classical", "http://mscp3.live-streams.nl:8250/class-flac.flac", "FLAC", 0, 2.6f},
 	{"eq_classical", "Linn Classical", "http://radio.linn.co.uk:8004/autodj", "MP3", 320, 3.7f},
-	{"eq_classical", "France Musique", "http://icecast.radiofrance.fr/francemusique-midfi.mp3", "MP3", 128, -0.3f},
+	{"eq_classical", "France Musique", "http://icecast.radiofrance.fr/francemusique-midfi.mp3",
+	 "MP3", 128, -0.3f, RADIO_FRANCE(4)},
 	{"eq_classical", "WCPE The Classical Station", "http://audio-mp3.ibiblio.org:8000/wcpe.mp3", "MP3", 128, -6.8f},
 	{"eq_classical", "WRTI 90.1 Classical", "http://wrti-live.streamguys1.com/classical-mp3", "MP3", 128, -2.1f},
 
@@ -97,13 +109,15 @@ static const struct {
 	{"Electronic", "SomaFM Beat Blender", "http://somafm.com/beatblender.pls", "MP3", 128, -0.4f},
 	{"Electronic", "SomaFM cliqhop IDM", "http://somafm.com/cliqhop256.pls", "MP3", 256, -7.0f},
 	{"Electronic", "Nightride FM Synthwave", "http://stream.nightride.fm/nightride.mp3", "MP3", 320, -5.4f},
-	{"Electronic", "FIP Electro", "http://icecast.radiofrance.fr/fipelectro-midfi.mp3", "MP3", 128, -1.0f},
+	{"Electronic", "FIP Electro", "http://icecast.radiofrance.fr/fipelectro-midfi.mp3",
+	 "MP3", 128, -1.0f, RADIO_FRANCE(74)},
 	{"Electronic", "SomaFM The Trip", "http://somafm.com/thetrip.pls", "MP3", 128, -8.5f},
 
 	{"eq_dance", "181.FM Energy 98", "http://listen.181fm.com/181-energy98_128k.mp3", "MP3", 128, -8.9f},
 
 	{"Reggae", "SomaFM Heavyweight Reggae", "http://somafm.com/reggae256.pls", "MP3", 320, -2.6f},
-	{"Reggae", "FIP Reggae", "http://icecast.radiofrance.fr/fipreggae-midfi.mp3", "MP3", 128, -1.0f},
+	{"Reggae", "FIP Reggae", "http://icecast.radiofrance.fr/fipreggae-midfi.mp3",
+	 "MP3", 128, -1.0f, RADIO_FRANCE(71)},
 
 	{"Folk", "SomaFM Folk Forward", "http://somafm.com/folkfwd.pls", "MP3", 128, -7.0f},
 	{"Folk", "SomaFM Boot Liquor", "http://somafm.com/bootliquor320.pls", "MP3", 320, -1.8f},
@@ -112,15 +126,18 @@ static const struct {
 	{"Country", "181.FM Kickin' Country", "http://listen.181fm.com/181-kickincountry_128k.mp3", "MP3", 128, -8.0f},
 	{"Country", "181.FM Real Country", "http://listen.181fm.com/181-realcountry_128k.mp3", "MP3", 128, -5.3f},
 
-	{"Hip-Hop", "FIP Hip-Hop", "http://icecast.radiofrance.fr/fiphiphop-midfi.mp3", "MP3", 128, -0.7f},
+	{"Hip-Hop", "FIP Hip-Hop", "http://icecast.radiofrance.fr/fiphiphop-midfi.mp3",
+	 "MP3", 128, -0.7f, RADIO_FRANCE(95)},
 	{"Hip-Hop", "181.FM The Beat", "http://listen.181fm.com/181-beat_128k.mp3", "MP3", 128, -7.7f},
 
-	{"eq_pop", "FIP Pop", "http://icecast.radiofrance.fr/fippop-midfi.mp3", "MP3", 128, -2.0f},
+	{"eq_pop", "FIP Pop", "http://icecast.radiofrance.fr/fippop-midfi.mp3",
+	 "MP3", 128, -2.0f, RADIO_FRANCE(78)},
 	{"eq_pop", "181.FM Power 181", "http://listen.181fm.com/181-power_128k.mp3", "MP3", 128, -6.5f},
 
 	{"Latin", "Latina Salsa", "http://latinasalsa.ice.infomaniak.ch/latinasalsa.mp3", "MP3", 128, -10.5f},
 
-	{"World", "FIP Monde", "http://icecast.radiofrance.fr/fipworld-midfi.mp3", "MP3", 128, -0.8f},
+	{"World", "FIP Monde", "http://icecast.radiofrance.fr/fipworld-midfi.mp3",
+	 "MP3", 128, -0.8f, RADIO_FRANCE(69)},
 	{"World", "SomaFM Suburbs of Goa", "http://somafm.com/suburbsofgoa.pls", "MP3", 128, -5.0f},
 
 	{"Lounge", "SomaFM Illinois Street Lounge", "http://somafm.com/illstreet.pls", "MP3", 128, -2.3f},
@@ -246,6 +263,7 @@ static void station_cb(lv_event_t *e) {
 		snprintf(station.codec, sizeof(station.codec), "%s", STATIONS[index].codec);
 		station.bitrate = STATIONS[index].bitrate;
 		station.gain_db = STATIONS[index].gain_db;
+		snprintf(station.titles_url, sizeof(station.titles_url), "%s", STATIONS[index].titles ? STATIONS[index].titles : "");
 		ok = radio_play(&station);
 	} else if (!radio_is_playing()) {
 		ok = radio_resume();
