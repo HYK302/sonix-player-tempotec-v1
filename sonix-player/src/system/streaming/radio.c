@@ -24,6 +24,7 @@
 #include "src/system/net/tls.h"
 #include "src/system/streaming/onair.h"
 #include "src/system/streaming/radioflac.h"
+#include "src/system/streaming/songinfo.h"
 #include "src/system/core/utils.h"
 
 // The MP3 frame decoder on its own -- no file, no seeking, no length. This is
@@ -2682,8 +2683,10 @@ static void play_flac(bool ogg, const drmp3_uint8 *prefix, int prefix_len, unsig
 			   radioflac_take_title(f, announced, sizeof(announced))) {
 			onair_clean(announced, sizeof(announced));
 			pthread_mutex_lock(&now_lock);
-			snprintf(now_state.title, sizeof(now_state.title), "%s", announced);
-			now_touch();
+			if (announced[0] || !now_station.titles_url[0]) {
+				snprintf(now_state.title, sizeof(now_state.title), "%s", announced);
+				now_touch();
+			}
 			pthread_mutex_unlock(&now_lock);
 		}
 
@@ -2892,8 +2895,10 @@ static bool play_one_connection(const char *url, unsigned mine, char *redirect, 
 		if (radio_buffer_take_title(&radio_buffer, announced, sizeof(announced))) {
 			onair_clean(announced, sizeof(announced));
 			pthread_mutex_lock(&now_lock);
-			snprintf(now_state.title, sizeof(now_state.title), "%s", announced);
-			now_touch();
+			if (announced[0] || !now_station.titles_url[0]) {
+				snprintf(now_state.title, sizeof(now_state.title), "%s", announced);
+				now_touch();
+			}
 			pthread_mutex_unlock(&now_lock);
 		}
 
@@ -3088,6 +3093,49 @@ static void report_click(const char *uuid) {
 	}
 }
 
+// What is on air, asked of the station's web service for as long as the station
+// plays. On a thread of its own and never waited for: it ends by itself once
+// the generation has moved on.
+static void *titles_main(void *arg) {
+	unsigned mine = (unsigned)(uintptr_t)arg;
+	thread_be_background("radio titles");
+
+	char url[sizeof(now_station.titles_url)];
+	pthread_mutex_lock(&now_lock);
+	snprintf(url, sizeof(url), "%s", now_station.titles_url);
+	pthread_mutex_unlock(&now_lock);
+
+	int misses = 0, wait = 0;
+	while (still_mine(mine) && play_thread_running) {
+		// The sound first: nothing is asked while the station is connecting.
+		if (wait > 0 || radio_is_connecting()) {
+			sleep(1);
+			wait -= wait > 0;
+			continue;
+		}
+
+		char *body = NULL, title[256] = "";
+		wait = SONGINFO_WAIT_MIN;
+		if (http_get(url, &body, NULL, 16 * 1024, 10)) {
+			wait = songinfo_parse(body, title, sizeof(title));
+			free(body);
+		}
+		onair_clean(title, sizeof(title));
+		// One answer without a song is not the end of the song.
+		misses = title[0] ? 0 : misses + 1;
+		if (misses == 1 || misses == 2) {
+			continue;
+		}
+		pthread_mutex_lock(&now_lock);
+		if (still_mine(mine) && now_state.playing && strcmp(now_state.title, title) != 0) {
+			snprintf(now_state.title, sizeof(now_state.title), "%s", title);
+			now_touch();
+		}
+		pthread_mutex_unlock(&now_lock);
+	}
+	return NULL;
+}
+
 static void *play_main(void *arg) {
 	unsigned mine = (unsigned)(uintptr_t)arg;
 	// NOT background: this thread feeds the DAC, and starving it is a dropout.
@@ -3125,6 +3173,14 @@ static void *play_main(void *arg) {
 		play_thread_running = false;
 		printf("radio: transport finished (%s)\n", why);
 		return NULL;
+	}
+
+	pthread_mutex_lock(&now_lock);
+	bool ask_titles = still_mine(mine) && now_station.titles_url[0];
+	pthread_mutex_unlock(&now_lock);
+	pthread_t titles_thread;
+	if (ask_titles && pthread_create(&titles_thread, NULL, titles_main, (void *)(uintptr_t)mine) == 0) {
+		pthread_detach(titles_thread);
 	}
 
 	// A playlist the SERVER handed back rather than the address advertising

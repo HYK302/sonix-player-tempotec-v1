@@ -51,6 +51,9 @@ typedef struct {
 	// Added to what the station sends, to bring stations of different loudness
 	// together. 0 leaves it as broadcast, which is what the directory's are.
 	float gain_db;
+	// Where the station's web service says what is on air, for one whose stream
+	// does not. Empty for the others. See songinfo.h.
+	char titles_url[128];
 } radio_station_t;
 
 // One entry of a "browse by..." list: a language, a country or a genre.
