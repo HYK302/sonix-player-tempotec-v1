@@ -10,6 +10,7 @@
 // a worker thread. The two parsers are apart from them for the tests.
 
 #define WEATHER_DAYS 5
+#define WEATHER_HOURS 24
 #define WEATHER_PLACES 8
 
 typedef struct {
@@ -27,6 +28,14 @@ typedef struct {
 } weather_day_t;
 
 typedef struct {
+	int hour; // 0-23, of the place
+	int code;
+	int temperature;
+	int rain; // as above
+	bool daylight;
+} weather_hour_t;
+
+typedef struct {
 	int temperature, feels; // degrees Celsius
 	int humidity;			// percent
 	int wind;				// metres per second
@@ -34,6 +43,8 @@ typedef struct {
 	bool daylight;
 	int day_count;
 	weather_day_t days[WEATHER_DAYS]; // today first
+	int hour_count;
+	weather_hour_t hours[WEATHER_HOURS]; // the one under way first
 } weather_report_t;
 
 typedef enum {

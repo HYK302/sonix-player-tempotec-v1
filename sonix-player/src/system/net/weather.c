@@ -153,6 +153,28 @@ bool weather_parse_report(const char *json, weather_report_t *out) {
 			};
 		}
 	}
+	int hours = json_get(&doc, json_root(&doc), "hourly");
+	if (ok && hours >= 0) {
+		int times = json_get(&doc, hours, "time"), codes = json_get(&doc, hours, "weather_code");
+		int temperatures = json_get(&doc, hours, "temperature_2m"), lights = json_get(&doc, hours, "is_day");
+		int rains = json_get(&doc, hours, "precipitation_probability");
+		for (int i = 0; times >= 0 && i < json_len(&doc, times) && r.hour_count < WEATHER_HOURS; i++) {
+			char at[24];
+			int hour;
+			double degrees = number(&doc, temperatures >= 0 ? json_at(&doc, temperatures, i) : -1, NAN);
+			if (!json_str(&doc, json_at(&doc, times, i), at, sizeof(at)) || sscanf(at, "%*d-%*d-%*dT%d:", &hour) != 1 ||
+				hour < 0 || hour > 23 || isnan(degrees)) {
+				continue;
+			}
+			r.hours[r.hour_count++] = (weather_hour_t){
+				.hour = hour,
+				.code = whole(number(&doc, codes >= 0 ? json_at(&doc, codes, i) : -1, 3)),
+				.temperature = whole(degrees),
+				.rain = whole(number(&doc, rains >= 0 ? json_at(&doc, rains, i) : -1, -1)),
+				.daylight = number(&doc, lights >= 0 ? json_at(&doc, lights, i) : -1, 1) != 0,
+			};
+		}
+	}
 	json_free(&doc);
 	if (ok) {
 		*out = r;
@@ -186,8 +208,9 @@ bool weather_fetch(const weather_place_t *place, weather_report_t *out) {
 			 REPORT_URL "?latitude=%.4f&longitude=%.4f"
 						"&current=temperature_2m,apparent_temperature,relative_humidity_2m,is_day,weather_code,wind_speed_10m"
 						"&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"
-						"&wind_speed_unit=ms&timezone=auto&forecast_days=%d",
-			 place->latitude, place->longitude, WEATHER_DAYS);
+						"&hourly=temperature_2m,weather_code,precipitation_probability,is_day"
+						"&wind_speed_unit=ms&timezone=auto&forecast_days=%d&forecast_hours=%d",
+			 place->latitude, place->longitude, WEATHER_DAYS, WEATHER_HOURS);
 	char *body = get(url);
 	bool ok = body && weather_parse_report(body, out);
 	free(body);
