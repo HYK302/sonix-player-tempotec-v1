@@ -1737,6 +1737,11 @@ void display_wake_end(lv_display_t *disp) {
 void display_blacken(void) {
 	if (fb_mem && fb_page_size > 0) {
 		memset(fb_mem, 0, fb_page_size * 2);
+		// A panel that is up is given it too: its glass keeps the last frame it
+		// was sent, whatever becomes of the memory that came from.
+		if (!power_panel_is_blanked() && ioctl(fb_fd, FBIOPAN_DISPLAY, &fb_var) < 0) {
+			perror("fb: FBIOPAN_DISPLAY (black)");
+		}
 	}
 }
 
