@@ -1846,7 +1846,8 @@ void power_set_button_hook(bool (*cb)(void)) { g_button_hook = cb; }
 static bool (*g_dock_hook)(bool show, bool asked);
 static bool g_docked;
 #define DOUBLE_PRESS_MS 300		 // from letting go of the button to pressing it again
-#define DOUBLE_PRESS_WAKE_MS 350 // from pressing it to pressing it again; the wake stays dark as long
+#define DOUBLE_PRESS_WAKE_MS 600 // from a dark screen: from pressing it to pressing it again
+#define WAKE_LOOK_MS 350		 // of which this long before anything is drawn
 static bool g_dock_asked; // by the power button: the cable has no say in it
 static bool g_dock_on_wake;
 static int g_dock_no_cable;
@@ -2017,6 +2018,10 @@ void power_screen_off(void) {
 		}
 		lv_refr_now(g_disp);
 	}
+	// That has the pictures of the next wake decoded, but it must not stay: out
+	// of a suspend the driver may bring the panel up with what it finds here,
+	// before any of this runs.
+	display_blacken();
 
 	// Stop rendering entirely while the panel is dark (physical buttons live
 	// on their own threads, so they are still handled by the state machine).
@@ -2087,6 +2092,7 @@ static void wake_repaint(void) {
 static void panel_up_in_the_dark(void) {
 	screen_power(true);
 	wake_repaint();
+	display_blacken();
 	backlight_black(); // an unblank may leave the PWM where the driver had it
 	g_panel_held = true;
 	printf("power: the panel is kept powered while the Bluetooth stream plays\n");
@@ -2112,24 +2118,42 @@ static void panel_hold_tick(uint32_t now) {
 	}
 }
 
-// The panel is up, black and unlit: waits for as long as a second press counts as
-// one, before anything is drawn. The lock screen on the way to the dock would
-// otherwise be on the glass, to be seen by whatever light the driver lets through.
-// After this the next press is a first one again. The zero is written at every
-// step: an unblank may bring the backlight back late.
+static bool second_press_taken(void) {
+	pthread_mutex_lock(&g_lock);
+	bool twice = g_power_key_twice;
+	if (twice) {
+		g_power_key_twice = g_power_button_pending = false;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return twice;
+}
+
+// For a panel that never went down: dark until the frame just drawn is on the
+// glass. A flip takes effect at the next scan-out and is carried over in the one
+// after, so a single wait can end with the frame before it still showing.
+static void held_panel_shows(void) {
+	uint32_t started = monotonic_ms();
+	backlight_black();
+	(void)display_wait_vsync(WAKE_VSYNC_FRAMES + 1);
+	uint32_t took = monotonic_ms() - started;
+	if (took < WAKE_HOLD_MIN_MS) {
+		usleep((WAKE_HOLD_MIN_MS - took) * 1000u);
+	}
+	backlight_black();
+}
+
+// The panel is up, black and unlit: waits a moment for a second press before
+// anything is drawn. The lock screen on the way to the dock would otherwise be on
+// the glass, to be seen by whatever light the driver lets through. The zero is
+// written at every step: an unblank may bring the backlight back late.
 static bool second_press_in_the_dark(void) {
 	for (;;) {
 		backlight_black();
 		uint32_t now = lv_tick_get();
 		pthread_mutex_lock(&g_lock);
-		bool twice = g_power_key_twice;
-		bool look = g_power_key_window == DOUBLE_PRESS_WAKE_MS && now - g_power_key_at <= DOUBLE_PRESS_WAKE_MS;
-		if (twice) {
-			g_power_key_twice = g_power_button_pending = false; // taken here
-		} else if (!look) {
-			g_power_key_window = 0;
-		}
+		bool look = g_power_key_window == DOUBLE_PRESS_WAKE_MS && now - g_power_key_at <= WAKE_LOOK_MS;
 		pthread_mutex_unlock(&g_lock);
+		bool twice = second_press_taken();
 		if (twice || !look) {
 			return twice;
 		}
@@ -2235,11 +2259,7 @@ void power_screen_on(void) {
 			(void)(!g_screen_on_hold && dock(true));
 		}
 		repaint_now();
-		// One scan-out, so the level comes up over the frame just drawn rather
-		// than over the one it replaced. One and not the blanked path's two:
-		// this panel never stopped scanning, and nothing was reset to be waited
-		// out.
-		(void)display_wait_vsync(1);
+		held_panel_shows();
 	} else {
 		screen_power(true);
 
@@ -2270,6 +2290,15 @@ void power_screen_on(void) {
 		// the panel -- the moment before this is when the reset white could show.
 		backlight_hold_until_panel_shows();
 	}
+	// One that came while that was being drawn: there is still no light on it.
+	if (!g_docked && second_press_taken() && !g_screen_on_hold && dock(true)) {
+		repaint_now();
+		if (panel_was_held) {
+			held_panel_shows();
+		} else {
+			backlight_hold_until_panel_shows();
+		}
+	}
 	// The picture is on the glass. Restore brightness in one write rather than
 	// adding a visible fade to every wake. Do not shorten the guarded panel
 	// initialization above: that would expose its white reset frame.
@@ -2277,8 +2306,8 @@ void power_screen_on(void) {
 #ifdef HOST_WEB_EMU
 	webemu_notify_screen(true);
 #endif
-	fprintf(stderr, "power: wake visible after %ums%s\n",
-			(unsigned)(monotonic_ms() - wake_started), panel_was_held ? " (panel kept)" : "");
+	fprintf(stderr, "power: wake visible after %ums%s, showing %s\n", (unsigned)(monotonic_ms() - wake_started),
+			panel_was_held ? " (panel kept)" : "", g_docked ? "the clock" : "the page or its lock screen");
 
 	panel_touch_flush();
 	set_indevs_enabled(true);
@@ -2613,6 +2642,8 @@ bool power_second_press_due(void) {
 
 void power_notify_power_key(void) {
 	pthread_mutex_lock(&g_lock);
+	uint32_t apart = lv_tick_get() - g_power_key_at;
+	bool lit = g_screen_on;
 	if (second_press_due()) {
 		g_power_key_twice = true;
 		g_power_key_window = 0; // a third starts afresh
@@ -2622,7 +2653,9 @@ void power_notify_power_key(void) {
 		g_power_key_window = g_screen_on ? DOUBLE_PRESS_MS : DOUBLE_PRESS_WAKE_MS;
 	}
 	g_power_key_at = lv_tick_get();
+	bool twice = g_power_key_twice;
 	pthread_mutex_unlock(&g_lock);
+	printf("power: key, %u ms after the last, screen %s%s\n", (unsigned)apart, lit ? "on" : "off", twice ? ", a double press" : "");
 	power_notify_power_button();
 }
 
