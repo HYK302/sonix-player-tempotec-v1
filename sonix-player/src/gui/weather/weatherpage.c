@@ -21,6 +21,7 @@
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
 #include "src/system/core/utils.h"
+#include "src/system/device/clock.h"
 #include "src/system/net/weather.h"
 #include "src/system/net/wifi.h"
 
@@ -40,11 +41,15 @@ static int64_t report_at, failed_at; // uptime_ms()
 
 static lv_obj_t *notice, *choose_row, *wifi_row;
 static lv_obj_t *now_card, *place_label, *now_icon, *now_label, *text_label;
-static lv_obj_t *facts, *feels_label, *humidity_label, *wind_label;
+static lv_obj_t *facts, *today_label, *feels_label, *humidity_label, *wind_label;
 static lv_obj_t *days_card, *credit;
 static struct {
 	lv_obj_t *row, *name, *icon, *rain, *range;
-} day_rows[WEATHER_DAYS];
+} day_rows[WEATHER_DAYS - 1]; // from tomorrow: today has the hours
+static lv_obj_t *hours_card, *strip;
+static struct {
+	lv_obj_t *cell, *time, *icon, *temperature, *rain;
+} hour_cells[WEATHER_HOURS];
 
 static lv_obj_t *field, *list, *list_notice;
 static keyboard_t *keyboard;
@@ -155,6 +160,35 @@ static const lv_image_dsc_t *picture(int code, bool daylight, bool small) {
 	}
 }
 
+static void show_hours(void) {
+	static int first = -1;
+	bool h24 = clock_use_24h();
+	for (int i = 0; i < WEATHER_HOURS; i++) {
+		const weather_hour_t *hour = &report.hours[i];
+		lv_obj_set_hidden(hour_cells[i].cell, i >= report.hour_count);
+		if (i >= report.hour_count) {
+			continue;
+		}
+		if (h24) {
+			lv_label_set_text_fmt(hour_cells[i].time, "%02d:00", hour->hour);
+		} else {
+			lv_label_set_text_fmt(hour_cells[i].time, "%d %s", hour->hour % 12 ? hour->hour % 12 : 12, hour->hour < 12 ? "AM" : "PM");
+		}
+		lv_image_set_src(hour_cells[i].icon, picture(hour->code, hour->daylight, true));
+		lv_label_set_text_fmt(hour_cells[i].temperature, "%d°", hour->temperature);
+		if (hour->rain > 0) {
+			lv_label_set_text_fmt(hour_cells[i].rain, "%d%%", hour->rain);
+		} else {
+			lv_label_set_text(hour_cells[i].rain, "");
+		}
+	}
+	// Left where the finger put it, until another hour comes first.
+	if (report.hour_count && report.hours[0].hour != first) {
+		first = report.hours[0].hour;
+		lv_obj_scroll_to_x(strip, 0, LV_ANIM_OFF);
+	}
+}
+
 static void show_report(void) {
 	lv_label_set_text(place_label, place.name);
 	lv_image_set_src(now_icon, picture(report.code, report.daylight, false));
@@ -163,10 +197,13 @@ static void show_report(void) {
 	lv_label_set_text_fmt(feels_label, tr("weather_feels"), report.feels);
 	lv_label_set_text_fmt(humidity_label, tr("weather_humidity"), report.humidity);
 	lv_label_set_text_fmt(wind_label, tr("weather_wind"), report.wind);
-	for (int i = 0; i < WEATHER_DAYS; i++) {
-		const weather_day_t *day = &report.days[i];
-		lv_obj_set_hidden(day_rows[i].row, i >= report.day_count);
-		if (i >= report.day_count) {
+	lv_obj_set_hidden(today_label, !report.day_count);
+	lv_label_set_text_fmt(today_label, "%d° / %d°", report.days[0].low, report.days[0].high);
+	show_hours();
+	for (int i = 0; i < WEATHER_DAYS - 1; i++) {
+		const weather_day_t *day = &report.days[i + 1];
+		lv_obj_set_hidden(day_rows[i].row, i + 1 >= report.day_count);
+		if (i + 1 >= report.day_count) {
 			continue;
 		}
 		lv_label_set_text_fmt(day_rows[i].name, "%s %d", tr(DATETEXT_DAYS[day->weekday]), day->day);
@@ -193,7 +230,8 @@ static void refresh(void) {
 	lv_obj_set_hidden(wifi_row, connected);
 	lv_obj_set_hidden(choose_row, !connected || chosen);
 	lv_obj_set_hidden(now_card, !have_report);
-	lv_obj_set_hidden(days_card, !have_report || !report.day_count);
+	lv_obj_set_hidden(hours_card, !have_report || !report.hour_count);
+	lv_obj_set_hidden(days_card, !have_report || report.day_count < 2);
 	lv_obj_set_hidden(credit, !have_report);
 }
 
@@ -256,6 +294,7 @@ static void poll_cb(lv_timer_t *timer) {
 static void loaded_cb(lv_event_t *e) {
 	(void)e;
 	failed = false; // coming back asks again at once
+	lv_obj_scroll_to_x(strip, 0, LV_ANIM_OFF);
 	if (have_report) {
 		show_report(); // the language may be another one now
 	}
@@ -454,8 +493,43 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, bool dim) {
 
 static void refresh_theme(void) {
 	lv_obj_set_style_image_recolor(now_icon, theme()->accent, 0);
-	for (int i = 0; i < WEATHER_DAYS; i++) {
+	for (int i = 0; i < WEATHER_DAYS - 1; i++) {
 		lv_obj_set_style_image_recolor(day_rows[i].icon, theme()->accent, 0);
+	}
+	for (int i = 0; i < WEATHER_HOURS; i++) {
+		lv_obj_set_style_image_recolor(hour_cells[i].icon, theme()->accent, 0);
+	}
+}
+
+// The next 24 hours side by side, drawn along with a finger. A press on it is not
+// passed on: to the page the same movement means going back.
+static void build_hours(lv_obj_t *page) {
+	hours_card = card(page);
+	lv_obj_set_style_pad_hor(hours_card, bp_pick(4, 12), 0);
+	strip = lv_obj_create(hours_card);
+	lv_obj_remove_style_all(strip);
+	lv_obj_set_size(strip, lv_pct(100), LV_SIZE_CONTENT);
+	lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
+	lv_obj_set_scroll_dir(strip, LV_DIR_HOR);
+	lv_obj_set_scroll_chain_ver(strip, true);
+	lv_obj_set_scroll_chain_hor(strip, false);
+	lv_obj_set_scroll_elastic(strip, false);
+	lv_obj_set_scrollbar_mode(strip, LV_SCROLLBAR_MODE_OFF);
+	for (int i = 0; i < WEATHER_HOURS; i++) {
+		lv_obj_t *cell = hour_cells[i].cell = lv_obj_create(strip);
+		lv_obj_remove_style_all(cell);
+		// Four and a half to the width: the half says that there is more.
+		lv_obj_set_size(cell, bp_pick(48, 88), LV_SIZE_CONTENT);
+		lv_obj_set_scrollable(cell, false);
+		lv_obj_set_clickable(cell, false);
+		lv_obj_set_flex_flow(cell, LV_FLEX_FLOW_COLUMN);
+		lv_obj_set_flex_align(cell, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+		lv_obj_set_style_pad_row(cell, bp_pick(3, 8), 0);
+		hour_cells[i].time = label(cell, &font_ui_18, true);
+		hour_cells[i].icon = lv_image_create(cell);
+		lv_obj_set_style_image_recolor_opa(hour_cells[i].icon, LV_OPA_COVER, 0);
+		hour_cells[i].temperature = label(cell, &font_ui_22, false);
+		hour_cells[i].rain = label(cell, &font_ui_18, true);
 	}
 }
 
@@ -509,12 +583,14 @@ void weatherpage_init(gui_config_t *cfg) {
 	lv_obj_set_flex_flow(facts, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_style_pad_column(facts, bp_pick(12, 20), 0);
 	lv_obj_set_style_pad_row(facts, 2, 0);
+	today_label = label(facts, &font_ui_18, true);
 	feels_label = label(facts, &font_ui_18, true);
 	humidity_label = label(facts, &font_ui_18, true);
 	wind_label = label(facts, &font_ui_18, true);
 
+	build_hours(page);
 	days_card = card(page);
-	for (int i = 0; i < WEATHER_DAYS; i++) {
+	for (int i = 0; i < WEATHER_DAYS - 1; i++) {
 		lv_obj_t *row = day_rows[i].row = box(days_card);
 		lv_obj_set_height(row, bp_pick(28, 44));
 		day_rows[i].name = label(row, &font_ui_22, false);
