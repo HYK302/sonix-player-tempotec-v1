@@ -1713,6 +1713,7 @@ static radio_station_t now_station;
 // thread starts and only read by it.
 #define RADIO_GAIN_LIMIT_DB 12.0f
 static volatile int station_gain_q15 = 32768;
+static float station_gain_held = 1.0f; // see replaygain_raise_q15_s16()
 
 // The transport, and the rule that keeps it single-writer.
 //
@@ -2168,11 +2169,11 @@ static bool radio_push_pcm(radio_out_t *out, short *pcm, short *stereo, int fram
 			stereo[2 * i] = pcm[i];
 			stereo[2 * i + 1] = pcm[i];
 		}
-		replaygain_apply_q15_s16(stereo, frames, 2, station_gain_q15);
+		replaygain_raise_q15_s16(stereo, frames, rate, station_gain_q15, &station_gain_held);
 		eq_process(stereo, frames, 2, rate);
 		audio_external_write(stereo, frames);
 	} else if (channels == 2) {
-		replaygain_apply_q15_s16(pcm, frames, 2, station_gain_q15);
+		replaygain_raise_q15_s16(pcm, frames, rate, station_gain_q15, &station_gain_held);
 		eq_process(pcm, frames, 2, rate);
 		audio_external_write(pcm, frames);
 	} else {
@@ -2191,7 +2192,7 @@ static bool radio_push_pcm(radio_out_t *out, short *pcm, short *stereo, int fram
 			stereo[2 * i] = (short)(left / pairs);
 			stereo[2 * i + 1] = (short)(right / pairs);
 		}
-		replaygain_apply_q15_s16(stereo, frames, 2, station_gain_q15);
+		replaygain_raise_q15_s16(stereo, frames, rate, station_gain_q15, &station_gain_held);
 		eq_process(stereo, frames, 2, rate);
 		audio_external_write(stereo, frames);
 	}
@@ -3245,6 +3246,7 @@ bool radio_play(const radio_station_t *station) {
 	float gain = station->gain_db;
 	gain = gain > RADIO_GAIN_LIMIT_DB ? RADIO_GAIN_LIMIT_DB : gain < -RADIO_GAIN_LIMIT_DB ? -RADIO_GAIN_LIMIT_DB : gain;
 	station_gain_q15 = (int)lroundf(powf(10.0f, gain / 20.0f) * 32768.0f);
+	station_gain_held = 1.0f;
 
 	pthread_mutex_lock(&now_lock);
 	now_station = *station;
