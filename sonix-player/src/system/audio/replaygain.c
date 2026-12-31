@@ -287,6 +287,28 @@ void replaygain_apply_q15_s16(short *frames, int frame_count, int channels, int 
 	}
 }
 
+void replaygain_raise_q15_s16(short *frames, int frame_count, int rate, int gain_q15, float *held) {
+	if (gain_q15 <= 32768) {
+		replaygain_apply_q15_s16(frames, frame_count, 2, gain_q15);
+		return;
+	}
+	const float ceiling = 32000.0f, gain = (float)gain_q15 / 32768.0f;
+	const float release = 3.0f / (float)(rate > 0 ? rate : 44100); // 95% of the way in a second
+	float h = *held;
+	for (int i = 0; i < frame_count; i++, frames += 2) {
+		int left = frames[0], right = frames[1];
+		int a = left < 0 ? -left : left, b = right < 0 ? -right : right;
+		float peak = (float)(a > b ? a : b) * gain;
+		h += (1.0f - h) * release;
+		if (peak * h > ceiling) {
+			h = ceiling / peak;
+		}
+		frames[0] = (short)((float)left * gain * h);
+		frames[1] = (short)((float)right * gain * h);
+	}
+	*held = h;
+}
+
 void replaygain_apply_q15_s32(int32_t *frames, int frame_count, int channels, int gain) {
 	int64_t g = gain;
 	if (g == 32768 || frame_count <= 0 || channels <= 0 || !frames) {

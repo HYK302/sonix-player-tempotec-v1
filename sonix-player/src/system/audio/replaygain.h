@@ -88,6 +88,11 @@ void replaygain_process_s32(int32_t *frames, int frame_count, int channels);
 
 // Explicit-gain variants for mixing two tracks with independent ReplayGain.
 void replaygain_apply_q15_s16(short *frames, int frame_count, int channels, int gain_q15);
+// The same on stereo, for a gain above unity on a source whose peaks are not known,
+// a live station: a peak that would clip is turned down instead, at once, and the
+// level comes back over the second after it. `held` is what the peaks have it
+// turned down to, 1.0 to begin with, and is kept from one call to the next.
+void replaygain_raise_q15_s16(short *frames, int frame_count, int rate, int gain_q15, float *held);
 void replaygain_apply_q15_s32(int32_t *frames, int frame_count, int channels, int gain_q15);
 
 #endif /* REPLAYGAIN_H */
