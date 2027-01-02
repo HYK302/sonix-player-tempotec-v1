@@ -2747,16 +2747,12 @@ static void build_display_page(gui_config_t *cfg) {
 		lv_obj_add_state(go_to_current_switch, LV_STATE_CHECKED);
 	}
 
-	// The album carousel. Off by default: it is a second way into the records,
-	// not a replacement for the list, and the covers it draws are decoded at a
-	// size the lists never ask for -- so switching it on fills the thumbnail
-	// database with rather bigger pictures the first time it is flicked through.
-	if (addons_enabled("coverflow")) {
-		settingsrow_toggle(container, "cover_flow", &coverflow_switch, coverflow_cb);
-		option_note(container, "cover_flow_note");
-		if (coverflow_enabled()) {
-			lv_obj_add_state(coverflow_switch, LV_STATE_CHECKED);
-		}
+	// Cover Flow by a pull from the edge. Off by default: the menu and the power
+	// button open it as well, and an edge is easily touched by accident.
+	settingsrow_toggle(container, "cover_flow", &coverflow_switch, coverflow_cb);
+	option_note(container, "cover_flow_note");
+	if (coverflow_enabled()) {
+		lv_obj_add_state(coverflow_switch, LV_STATE_CHECKED);
 	}
 
 	// The iPod page has one arrangement and none of these parts.

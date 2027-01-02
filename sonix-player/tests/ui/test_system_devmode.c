@@ -51,7 +51,6 @@
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/topbar.h"
-#include "src/gui/time/chargeclock.h"
 #include "src/gui/shell/volumereadout.h"
 #include "src/system/addons/addons.h"
 #include "src/system/audio/alsa-controls.h"
@@ -149,8 +148,6 @@ bool read_battery_charging(void) { return false; }
 // -- settings.c dependency stubs ---------------------------------------------
 
 void timeset_show(void) {}
-bool chargeclock_get_enabled(void) { return true; }
-void chargeclock_set_enabled(bool on) { (void)on; }
 void language_bind_menu_row(lv_obj_t *row) { (void)row; }
 static int kb_style_refresh_calls;
 void keyboard_refresh_type(void) {}

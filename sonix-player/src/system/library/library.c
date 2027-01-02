@@ -824,6 +824,24 @@ static void sortkey_sql(sqlite3_context *ctx, int argc, sqlite3_value **argv) {
 	sqlite3_result_text(ctx, key, -1, SQLITE_TRANSIENT);
 }
 
+// flowkey(name, is_artist): a name's place in Cover Flow, as the iPod had it. A to
+// Z, then the artist that stands for various ones, then whatever begins with a
+// figure, a sign or another script.
+static void flowkey_sql(sqlite3_context *ctx, int argc, sqlite3_value **argv) {
+	const char *text = argc > 0 ? (const char *)sqlite3_value_text(argv[0]) : NULL;
+	char key[LIBRARY_SORT_KEY_MAX + 1];
+	library_sort_key(text, key + 1, sizeof(key) - 1);
+	key[0] = key[1] == '0' + SORT_GROUP_LATIN ? '0' : '2';
+	static const char *const VARIOUS[] = {"Various Artists", "Various", "V.A.", "VA"};
+	bool artist = argc > 1 && sqlite3_value_int(argv[1]);
+	for (size_t i = 0; text && artist && i < sizeof(VARIOUS) / sizeof(VARIOUS[0]); i++) {
+		if (strcasecmp(text, VARIOUS[i]) == 0) {
+			key[0] = '1';
+		}
+	}
+	sqlite3_result_text(ctx, key, -1, SQLITE_TRANSIENT);
+}
+
 // The same folding the collation applies, over a whole string: case dropped and
 // an accented Latin letter reduced to the letter underneath. Truncates rather
 // than overflows. Returns the bytes written.
@@ -1415,6 +1433,7 @@ bool library_open(const char *db_path) {
 	// And the same ordering as a value the SQL can compute, for filling in a
 	// database written before the column existed.
 	sqlite3_create_function(db, "sortkey", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, sortkey_sql, NULL, NULL);
+	sqlite3_create_function(db, "flowkey", 2, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, flowkey_sql, NULL, NULL);
 
 	// And the folding on its own, which the search matches through.
 	sqlite3_create_function(db, "foldcase", 1, SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, foldcase_sql, NULL,
@@ -2650,6 +2669,13 @@ static void list_sql(char *sql, size_t size, const char *select, library_list_t 
 				 select, list_uses_sortkey(kind) ? "sortkey" : "album COLLATE listorder");
 		return;
 	}
+	// Every record by its artist, as its row names them.
+	if (order == LIBRARY_ORDER_ARTIST && kind == LIBRARY_LIST_ALBUMS) {
+		snprintf(sql, size, "SELECT %s FROM ALBUM_GROUP_TABLE g WHERE album <> '' ORDER BY flowkey("
+				 ALBUM_GROUP_FIRST("COALESCE(NULLIF(m.album_artist,''), m.artist)") ", 1), flowkey(album, 0)",
+				 select);
+		return;
+	}
 	// Every record by release date, the albums of one date by name.
 	if ((order == LIBRARY_ORDER_YEAR || order == LIBRARY_ORDER_YEAR_DESC) && kind == LIBRARY_LIST_ALBUMS) {
 		snprintf(sql, size, "SELECT %s FROM ALBUM_GROUP_TABLE g WHERE album <> '' ORDER BY %s, %s", select,
@@ -2908,7 +2934,7 @@ library_index_t *library_index_open(library_list_t kind, library_filter_t filter
 		bool by_name = kind != LIBRARY_LIST_FAVOURITES && kind != LIBRARY_LIST_PLAYLIST &&
 					   kind != LIBRARY_LIST_YEARS && kind != LIBRARY_LIST_MOST_PLAYED &&
 					   order != LIBRARY_ORDER_ALBUM && order != LIBRARY_ORDER_ADDED && order != LIBRARY_ORDER_YEAR &&
-					   order != LIBRARY_ORDER_YEAR_DESC &&
+					   order != LIBRARY_ORDER_YEAR_DESC && order != LIBRARY_ORDER_ARTIST &&
 					   !(kind == LIBRARY_LIST_TRACKS && filter == LIBRARY_FILTER_ALBUM);
 		ix->buckets_valid = by_name && ix->count > 0;
 	}

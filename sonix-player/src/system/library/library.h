@@ -325,6 +325,9 @@ typedef enum {
 							   // that have no year last -- which is why it is an
 							   // order of its own and not the one above read
 							   // backwards
+	LIBRARY_ORDER_ARTIST,	   // the whole list of albums, by artist and then by
+							   // name; Various Artists after Z, and after them the
+							   // artists that do not begin with a letter
 } library_order_t;
 int library_for_each_ordered(library_list_t kind, library_filter_t filter, const char *value, library_order_t order,
 							 library_row_cb cb, void *user);

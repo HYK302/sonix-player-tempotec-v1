@@ -148,10 +148,6 @@ void screensaver_show(void);
 // off.
 bool screensaver_prepare(void);
 
-// It will be wanted without the panel going dark first (after the clock): has
-// the next folder picture prepared, when that is what it shows.
-void screensaver_expect(void);
-
 // Lets go of the artwork it borrowed from the player. The player calls this
 // through its release hook immediately before freeing those pixels, because
 // the screensaver can be up (invisible, behind a blanked panel) while a track

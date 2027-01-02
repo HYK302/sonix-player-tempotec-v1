@@ -79,11 +79,7 @@ static void open_list(const char *title, library_list_t kind, library_filter_t f
 	medialist_open(tr(title), kind, filter, NULL);
 }
 
-static void open_coverflow(void) {
-	if (module_on("coverflow")) {
-		coverflow_show();
-	}
-}
+static void open_coverflow(void) { coverflow_show(); }
 
 static void seed_picked(const char *path, void *user) {
 	(void)user;

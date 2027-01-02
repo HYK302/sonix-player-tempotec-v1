@@ -157,6 +157,7 @@ const char *metadata_shown_artist(const song_metadata_t *m) { return m->artist; 
 // The video player resumes itself when the screensaver goes away; the test
 // never suspends one, so these never have anything to do.
 bool videoplayer_ui_is_suspended(void) { return false; }
+bool coverflow_is_open(void) { return false; }
 void videoplayer_ui_resume(void) {}
 
 /* ---- pictures, and the bookkeeping that catches a leak or a double free --- */

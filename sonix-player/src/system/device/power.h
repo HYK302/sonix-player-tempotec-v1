@@ -189,14 +189,11 @@ void power_set_wake_hook(bool (*cb)(void));
 // returning true means the press was for the callback (a ringing alarm).
 void power_set_button_hook(bool (*cb)(void));
 
-// The dock: something that takes the whole screen (the clock). It comes up in
-// two ways: instead of the screen going dark while the cable is in, until the
-// cable comes out; and when the power button is pressed twice, `asked`, cable or
-// not, until somebody ends it. hook(true, asked) offers it and returns false to
-// decline; hook(false, false) says it is over, whoever ended it.
-void power_set_dock_hook(bool (*hook)(bool show, bool asked));
-void power_undock(void); // back to the page underneath
-bool power_is_docked(void);
+// Two quick presses of the power button. hook(false) comes with the screen lit
+// and stays lit; hook(true) while a dark one is being lit, before anything is on
+// the glass, and true from it means that something was put up. Not called while
+// the screen is held on: what it is held for has to be read.
+void power_set_double_press_hook(bool (*hook)(bool from_dark));
 
 // Queue a power-button action. The physical key reader posts this on key-down
 // for a dark-screen wake (and consumes key-up); otherwise short presses post

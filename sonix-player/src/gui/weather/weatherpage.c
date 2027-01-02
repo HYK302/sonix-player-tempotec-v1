@@ -30,8 +30,6 @@ lv_obj_t *weathercity_screen;
 
 #define FRESH_MS (15 * 60 * 1000) // the service has new figures this often
 #define RETRY_MS (30 * 1000)	  // after a failure, while the page stays open
-#define CLOCK_RETRY_MS (5 * 60 * 1000) // and under the charging clock, which may be up all night
-#define OLD_MS (60 * 60 * 1000)		   // the clock no longer calls it the weather now
 #define CREDIT "Weather data by Open-Meteo.com" // a condition of using it
 
 static weather_place_t place; // no name: none chosen yet
@@ -235,7 +233,7 @@ static void refresh(void) {
 	lv_obj_set_hidden(credit, !have_report);
 }
 
-static void fetch_if_due(int retry_ms);
+static void fetch_if_due(void);
 
 static void report_done(void *user) {
 	job_t *job = user;
@@ -254,14 +252,14 @@ static void report_done(void *user) {
 	}
 	free(job);
 	if (lv_screen_active() == weather_screen) {
-		fetch_if_due(RETRY_MS);
+		fetch_if_due();
 		refresh();
 	}
 }
 
-static void fetch_if_due(int retry_ms) {
+static void fetch_if_due(void) {
 	if (fetching || !place.name[0] || (have_report && uptime_ms() - report_at < FRESH_MS) ||
-		(failed && uptime_ms() - failed_at < retry_ms) || !online()) {
+		(failed && uptime_ms() - failed_at < RETRY_MS) || !online()) {
 		return;
 	}
 	job_t *job = calloc(1, sizeof(*job));
@@ -273,20 +271,10 @@ static void fetch_if_due(int retry_ms) {
 	fetching = start(job);
 }
 
-bool weatherpage_current(int *temperature, const lv_image_dsc_t **icon, bool large) {
-	fetch_if_due(CLOCK_RETRY_MS);
-	if (!have_report || uptime_ms() - report_at >= OLD_MS) {
-		return false;
-	}
-	*temperature = report.temperature;
-	*icon = picture(report.code, report.daylight, !large);
-	return true;
-}
-
 static void poll_cb(lv_timer_t *timer) {
 	(void)timer;
 	if (lv_screen_active() == weather_screen) {
-		fetch_if_due(RETRY_MS);
+		fetch_if_due();
 		refresh();
 	}
 }
@@ -298,7 +286,7 @@ static void loaded_cb(lv_event_t *e) {
 	if (have_report) {
 		show_report(); // the language may be another one now
 	}
-	fetch_if_due(RETRY_MS);
+	fetch_if_due();
 	refresh();
 }
 

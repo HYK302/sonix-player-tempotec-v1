@@ -12,7 +12,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/gui/time/datetext.h"
 #include "src/gui/time/time_icon.h"
-#include "src/gui/time/chargeclock.h"
+#include "src/gui/nowplaying/coverflow.h"
 #include "src/gui/video/videoplayer_ui.h"
 #include "src/system/audio/alarmsound.h"
 #include "src/system/core/lang.h"
@@ -526,7 +526,7 @@ static void ring_close(bool snooze) {
 	}
 	if (!lv_obj_is_hidden(veil)) {
 		lv_obj_set_hidden(veil, true);
-		if (!chargeclock_is_visible()) {
+		if (!coverflow_is_open()) {
 			videoplayer_ui_resume();
 		}
 	}

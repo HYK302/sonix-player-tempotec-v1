@@ -317,9 +317,6 @@ int main(int argc, char **argv) {
 	pass(3000);
 	switch_screen(weather_screen);
 	pass(3000);
-	int none;
-	const lv_image_dsc_t *no_mask;
-	assert(!weatherpage_current(&none, &no_mask, false));
 	assert(asked == 0 && shows(choose_row) && !shows(notice) && !shows(now_card) && !shows(credit));
 	shot("empty");
 	lv_obj_send_event(choose_row, LV_EVENT_CLICKED, NULL);
@@ -426,34 +423,6 @@ int main(int argc, char **argv) {
 	switch_screen(weather_screen);
 	answer();
 	assert(asked == 4);
-
-	// Under the charging clock it is kept up to date with no page open, tried
-	// again less often, and not told once it is an hour old.
-	int degrees = 0;
-	const lv_image_dsc_t *mask = NULL;
-	switch_screen(other);
-	assert(weatherpage_current(&degrees, &mask, false) && degrees == -2 && mask == &icon_weather_partly_night_small);
-	assert(asked == 4 && weatherpage_current(&degrees, &mask, true) && mask == &icon_weather_partly_night);
-	fake_ms += FRESH_MS;
-	assert(weatherpage_current(&degrees, &mask, false) && fetching); // the last one until the next is here
-	answer();
-	assert(asked == 5);
-	broken = true;
-	fake_ms += OLD_MS - 1000;
-	assert(weatherpage_current(&degrees, &mask, false));
-	answer();
-	assert(asked == 6 && failed);
-	fake_ms += 1000;
-	assert(!weatherpage_current(&degrees, &mask, false) && !fetching);
-	fake_ms += CLOCK_RETRY_MS;
-	broken = false;
-	assert(!weatherpage_current(&degrees, &mask, false) && fetching);
-	answer();
-	assert(asked == 7 && weatherpage_current(&degrees, &mask, false));
-	connected = false;
-	fake_ms += OLD_MS;
-	assert(!weatherpage_current(&degrees, &mask, false) && !fetching);
-	connected = true;
 
 	// A place without an answer says so, and without a network leads to it.
 	broken = true;

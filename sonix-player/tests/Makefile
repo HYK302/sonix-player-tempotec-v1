@@ -1467,24 +1467,6 @@ timepage-ui: $(BUILD)/test_timepage
 $(BUILD)/test_timepage: $(TIMEPAGE_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
-# The charging clock: which way round it lies, the sweep and the texts.
-.PHONY: chargeclock-ui
-CHARGECLOCK_UI_SRC = $(ROOT)/tests/ui/test_chargeclock.c $(ROOT)/src/gui/time/datetext.c \
-                     $(ROOT)/src/gui/weather/weather_icon.c \
-                     $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/board_profile.c \
-                     $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c \
-                     $(ROOT)/tests/ui/glassbg_stub.c
-CHARGECLOCK_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(CHARGECLOCK_UI_SRC)) \
-                     $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
-
-$(BUILD)/ui/tests/ui/test_chargeclock.o: UI_CFLAGS += -Wno-missing-field-initializers
-
-chargeclock-ui: $(BUILD)/test_chargeclock
-	$(BUILD)/test_chargeclock ../../sonix-packer/assets/V1/usr/resource/sonix/language
-
-$(BUILD)/test_chargeclock: $(CHARGECLOCK_UI_OBJ)
-	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
-
 # The Weather pages: the place looked up, its weather, and what the service
 # answers read from kept samples.
 .PHONY: weatherpage-ui
@@ -1567,17 +1549,9 @@ GLASS_UI_SRC = $(ROOT)/tests/ui/test_liquidglass.c $(ROOT)/src/gui/shell/glass.c
 GLASS_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(GLASS_UI_SRC)) \
                $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
 
-COVERFLOW_UI_SRC = $(ROOT)/tests/ui/test_coverflow_glass.c \
-                   $(ROOT)/src/gui/nowplaying/coverflow.c \
-                   $(ROOT)/src/gui/shell/glass.c \
-                   $(ROOT)/src/gui/shell/glasswallpaper.c \
-                   $(ROOT)/src/gui/shell/glassbg.c \
-                   $(ROOT)/src/gui/shell/scrolltext.c \
-                   $(ROOT)/src/gui/shell/theme.c \
-                   $(ROOT)/src/gui/shell/icons.c \
-                   $(ROOT)/src/gui/board_profile.c \
-                   $(ROOT)/src/system/core/config.c \
-                   $(ROOT)/src/system/core/utils.c
+COVERFLOW_UI_SRC = $(ROOT)/tests/ui/test_coverflow.c \
+                   $(ROOT)/src/gui/shell/ipodmarks.c $(ROOT)/src/gui/shell/icons.c \
+                   $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c
 COVERFLOW_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(COVERFLOW_UI_SRC)) \
                    $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
 
@@ -1795,8 +1769,8 @@ corners: $(BUILD)/test_corners
 liquidglass-ui: $(BUILD)/test_liquidglass
 	$(BUILD)/test_liquidglass
 
-coverflow-ui: $(BUILD)/test_coverflow_glass
-	$(BUILD)/test_coverflow_glass
+coverflow-ui: $(BUILD)/test_coverflow
+	$(BUILD)/test_coverflow ../../sonix-packer/assets/V1/usr/resource/sonix/language
 
 playbutton: $(BUILD)/test_playbutton
 	$(BUILD)/test_playbutton ../../sonix-packer/assets/V1/usr/resource/sonix/language
@@ -1825,7 +1799,7 @@ $(BUILD)/test_stockkeys_ui: $(ROOT)/build_gen/streamkeys_key.h $(STOCKKEYS_UI_OB
 .PHONY: ui
 ui: wifitransfer-ui batteryprofile-ui sdhealth-ui sdhealth-keys musictiles scrollgrip
 ui: $(BUILD)/test_ytmusic_pages $(BUILD)/test_sleeve_hold
-ui: $(BUILD)/test_browser_grid $(BUILD)/test_qobuzgenregrid $(BUILD)/test_main_menu $(BUILD)/test_screensaver $(BUILD)/test_tools_pages $(BUILD)/test_wifi_pages $(BUILD)/test_chargescreen $(BUILD)/test_power_display $(BUILD)/test_touch_wake $(BUILD)/test_lyricsearch $(BUILD)/test_games $(BUILD)/test_peq_profiles $(BUILD)/test_quickpanel_layout $(BUILD)/test_bootlogo $(BUILD)/test_btreceiversession $(BUILD)/test_home_swipe $(BUILD)/test_switcher_scroll $(BUILD)/test_corners $(BUILD)/test_playbutton $(BUILD)/test_musicsettings_rows $(BUILD)/test_albumgrid_ui $(BUILD)/test_stats $(BUILD)/test_volume_overlay $(BUILD)/test_playerdeck $(BUILD)/test_vinylayout $(BUILD)/test_stickerlayout $(BUILD)/test_waveform_overlay $(BUILD)/test_hiresbadge_ui $(BUILD)/test_statusbar_ui $(BUILD)/test_stockkeys_ui $(BUILD)/test_tidal_pages $(BUILD)/test_tidal_playlist_add $(BUILD)/test_soundcloud_pages $(BUILD)/test_qobuz_pages $(BUILD)/test_jellyfin_pages $(BUILD)/test_fwupdate $(BUILD)/test_ota_auto $(BUILD)/test_system_devmode $(BUILD)/test_liquidglass $(BUILD)/test_coverflow_glass $(BUILD)/test_search_page
+ui: $(BUILD)/test_browser_grid $(BUILD)/test_qobuzgenregrid $(BUILD)/test_main_menu $(BUILD)/test_screensaver $(BUILD)/test_tools_pages $(BUILD)/test_wifi_pages $(BUILD)/test_chargescreen $(BUILD)/test_power_display $(BUILD)/test_touch_wake $(BUILD)/test_lyricsearch $(BUILD)/test_games $(BUILD)/test_peq_profiles $(BUILD)/test_quickpanel_layout $(BUILD)/test_bootlogo $(BUILD)/test_btreceiversession $(BUILD)/test_home_swipe $(BUILD)/test_switcher_scroll $(BUILD)/test_corners $(BUILD)/test_playbutton $(BUILD)/test_musicsettings_rows $(BUILD)/test_albumgrid_ui $(BUILD)/test_stats $(BUILD)/test_volume_overlay $(BUILD)/test_playerdeck $(BUILD)/test_vinylayout $(BUILD)/test_stickerlayout $(BUILD)/test_waveform_overlay $(BUILD)/test_hiresbadge_ui $(BUILD)/test_statusbar_ui $(BUILD)/test_stockkeys_ui $(BUILD)/test_tidal_pages $(BUILD)/test_tidal_playlist_add $(BUILD)/test_soundcloud_pages $(BUILD)/test_qobuz_pages $(BUILD)/test_jellyfin_pages $(BUILD)/test_fwupdate $(BUILD)/test_ota_auto $(BUILD)/test_system_devmode $(BUILD)/test_liquidglass $(BUILD)/test_coverflow $(BUILD)/test_search_page
 	$(BUILD)/test_sleeve_hold ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_qobuzgenregrid
 	$(BUILD)/test_main_menu ../../sonix-packer/assets/V1/usr/resource/sonix/language
@@ -1848,7 +1822,7 @@ ui: $(BUILD)/test_browser_grid $(BUILD)/test_qobuzgenregrid $(BUILD)/test_main_m
 	$(BUILD)/test_switcher_scroll
 	$(BUILD)/test_corners
 	$(BUILD)/test_liquidglass
-	$(BUILD)/test_coverflow_glass
+	$(BUILD)/test_coverflow ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_playbutton ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_musicsettings_rows ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_browser_grid
@@ -1968,7 +1942,9 @@ $(BUILD)/test_corners: $(CORNERS_OBJ)
 $(BUILD)/test_liquidglass: $(GLASS_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
-$(BUILD)/test_coverflow_glass: $(COVERFLOW_UI_OBJ)
+$(BUILD)/ui/tests/ui/test_coverflow.o: UI_CFLAGS += -Wno-missing-field-initializers
+
+$(BUILD)/test_coverflow: $(COVERFLOW_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
 $(BUILD)/test_playbutton: $(PLAYBUTTON_OBJ)

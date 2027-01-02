@@ -15,6 +15,7 @@
 #include "src/system/audio/waveform.h"
 #include "src/system/device/ota.h"
 #include "src/gui/library/browser.h"
+#include "src/gui/nowplaying/coverflow.h"
 #include "src/gui/settings/screensaver.h"
 #include "src/gui/video/videoplayer_ui.h"
 #include "src/system/device/system.h"
@@ -1739,7 +1740,7 @@ static void suspend_if_idle(uint32_t now, bool playing) {
 // About fourteen pages register a timer, and the three games add three more when
 // they are first opened. The registry never gives a slot back, so it is sized for
 // every timer that can exist in one run, not for the pages on screen at a time.
-#define STANDBY_TIMERS_MAX 24
+#define STANDBY_TIMERS_MAX 32
 static lv_timer_t *g_standby_timers[STANDBY_TIMERS_MAX];
 // 0 = paused outright while the panel is dark. Anything else = kept running,
 // at that period instead of its own. A timer that only paints can be stopped;
@@ -1837,68 +1838,24 @@ void power_set_wake_hook(bool (*cb)(void)) { g_wake_hook = cb; }
 void power_set_button_hook(bool (*cb)(void)) { g_button_hook = cb; }
 
 // ---------------------------------------------------------------------------
-// The dock (see power.h)
+// Two presses of the power button (see power.h)
 // ---------------------------------------------------------------------------
 
-#define DOCK_UNPLUG_TICKS 4 // a second without the cable, not one odd reading
-#define DOCK_BUSY_MS 2000
-
-static bool (*g_dock_hook)(bool show, bool asked);
-static bool g_docked;
 #define DOUBLE_PRESS_MS 300		 // from letting go of the button to pressing it again
 #define DOUBLE_PRESS_WAKE_MS 600 // from a dark screen: from pressing it to pressing it again
 #define WAKE_LOOK_MS 350		 // of which this long before anything is drawn
-static bool g_dock_asked; // by the power button: the cable has no say in it
-static bool g_dock_on_wake;
-static int g_dock_no_cable;
 
-void power_set_dock_hook(bool (*hook)(bool show, bool asked)) { g_dock_hook = hook; }
-bool power_is_docked(void) { return g_docked; }
+static bool (*g_double_press_hook)(bool from_dark);
+static bool g_double_on_wake;
 
-static bool dock(bool asked) {
-	if (!g_dock_hook || !g_dock_hook(true, asked)) {
-		return false;
-	}
-	g_docked = true;
-	g_dock_asked = asked;
-	g_dock_no_cable = 0;
-	return true;
+void power_set_double_press_hook(bool (*hook)(bool from_dark)) { g_double_press_hook = hook; }
+
+static bool pressed_twice(bool from_dark) {
+	return !g_screen_on_hold && g_double_press_hook && g_double_press_hook(from_dark);
 }
 
-void power_undock(void) {
-	if (!g_docked) {
-		return;
-	}
-	g_docked = false;
-	g_dock_hook(false, false);
-	power_notify_activity();
-	lv_display_trigger_activity(g_disp);
-}
-
-// The idle timeout, and the end of a dock whose cable has come out.
-static void screen_idle_tick(uint32_t input_idle, bool usb_now) {
-	if (!g_screen_on) {
-		return;
-	}
-	if (g_docked) {
-		if (g_dock_asked) {
-			return;
-		}
-		g_dock_no_cable = usb_now ? 0 : g_dock_no_cable + 1;
-		if (g_dock_no_cable < DOCK_UNPLUG_TICKS) {
-			return;
-		}
-		if (input_idle < DOCK_BUSY_MS) {
-			power_undock(); // in use, or an alarm is ringing over it: that stays to be seen
-		} else {
-			power_screen_off();
-		}
-		return;
-	}
-	if (!g_cfg.screen_off_enabled || g_screen_on_hold || input_idle < g_cfg.screen_off_timeout_ms) {
-		return;
-	}
-	if (usb_now && dock(false)) {
+static void screen_idle_tick(uint32_t input_idle) {
+	if (!g_screen_on || !g_cfg.screen_off_enabled || g_screen_on_hold || input_idle < g_cfg.screen_off_timeout_ms) {
 		return;
 	}
 	// Say why. A screen that goes dark on its own is indistinguishable
@@ -1929,20 +1886,18 @@ static void press_alone_cb(lv_timer_t *timer) {
 	}
 }
 
-// One press puts the screen out or lights it, two bring the dock up. Going dark
-// waits for the second press, so that the dock follows the page directly.
+// One press puts the screen out or lights it, two are the hook's. Going dark
+// waits for the second press, so that what the hook shows follows the page directly.
 static void take_power_button(bool twice) {
 	press_timer_stop();
 	if (!g_screen_on) {
-		g_dock_on_wake = twice;
+		g_double_on_wake = twice;
 		power_screen_on();
-		g_dock_on_wake = false;
+		g_double_on_wake = false;
 	} else if (!twice) {
 		g_press_timer = lv_timer_create(press_alone_cb, DOUBLE_PRESS_MS, NULL);
-	} else if (g_docked) {
-		g_dock_asked = true;
-	} else if (!g_screen_on_hold) { // held: something is up that has to be read
-		dock(true);
+	} else {
+		(void)pressed_twice(false);
 	}
 }
 
@@ -1953,10 +1908,6 @@ void power_screen_off(void) {
 	}
 	g_screen_on = false;
 	press_timer_stop();
-	if (g_docked) {
-		g_docked = false;
-		g_dock_hook(false, false);
-	}
 	// A level check belongs to the visible meter. An explicit recording can
 	// keep running in a pocket even when the backlight times out.
 	tape_rec_status_t tape;
@@ -2143,7 +2094,7 @@ static void held_panel_shows(void) {
 }
 
 // The panel is up, black and unlit: waits a moment for a second press before
-// anything is drawn. The lock screen on the way to the dock would otherwise be on
+// anything is drawn. The lock screen on the way to Cover Flow would otherwise be on
 // the glass, to be seen by whatever light the driver lets through. The zero is
 // written at every step: an unblank may bring the backlight back late.
 static bool second_press_in_the_dark(void) {
@@ -2171,6 +2122,7 @@ void power_screen_on(void) {
 	// Read once, at the top: the branch below clears it, and the log line at
 	// the end has to be able to say which wake this was.
 	const bool panel_was_held = g_panel_held;
+	bool shown = false; // what two presses of the button bring
 
 	// And disarms the automatic-shutdown RTC alarm: there is a user. The
 	// shutdown timer goes back to zero here and stays there until the screen is
@@ -2204,7 +2156,7 @@ void power_screen_on(void) {
 	}
 	// The lock screen drawn as the screen went dark is still in the framebuffer,
 	// and an unblank presents what it finds there: nothing, until it is known
-	// whether this wake is for the lock screen or for the dock.
+	// whether this wake is for the lock screen or for a second press.
 	display_blacken();
 
 	// --- The wake, in the order this panel needs it -----------------------
@@ -2255,8 +2207,8 @@ void power_screen_on(void) {
 		// No wake kick: the mode and the scan-out were never torn down, and
 		// re-arming them on a panel that is still running is a change to the
 		// timing of a live display for no reason.
-		if (g_dock_on_wake || second_press_in_the_dark()) {
-			(void)(!g_screen_on_hold && dock(true));
+		if (g_double_on_wake || second_press_in_the_dark()) {
+			shown = pressed_twice(true);
 		}
 		repaint_now();
 		held_panel_shows();
@@ -2281,8 +2233,8 @@ void power_screen_on(void) {
 		if (g_cfg.blank_path) {
 			backlight_hold_for(WAKE_PANEL_SETTLE_MS + WAKE_PANEL_MARGIN_MS);
 		}
-		if (g_dock_on_wake || second_press_in_the_dark()) {
-			(void)(!g_screen_on_hold && dock(true));
+		if (g_double_on_wake || second_press_in_the_dark()) {
+			shown = pressed_twice(true);
 		}
 		wake_repaint();
 
@@ -2291,7 +2243,8 @@ void power_screen_on(void) {
 		backlight_hold_until_panel_shows();
 	}
 	// One that came while that was being drawn: there is still no light on it.
-	if (!g_docked && second_press_taken() && !g_screen_on_hold && dock(true)) {
+	if (!shown && second_press_taken() && pressed_twice(true)) {
+		shown = true;
 		repaint_now();
 		if (panel_was_held) {
 			held_panel_shows();
@@ -2307,7 +2260,7 @@ void power_screen_on(void) {
 	webemu_notify_screen(true);
 #endif
 	fprintf(stderr, "power: wake visible after %ums%s, showing %s\n", (unsigned)(monotonic_ms() - wake_started),
-			panel_was_held ? " (panel kept)" : "", g_docked ? "the clock" : "the page or its lock screen");
+			panel_was_held ? " (panel kept)" : "", shown ? "what two presses bring" : "the page or its lock screen");
 
 	panel_touch_flush();
 	set_indevs_enabled(true);
@@ -2320,7 +2273,7 @@ void power_screen_on(void) {
 
 	// Resume direct-fb video if it was suspended for screen off and the
 	// screensaver is not holding the screen.
-	if (videoplayer_ui_is_suspended() && !screensaver_is_visible() && !g_docked) {
+	if (videoplayer_ui_is_suspended() && !screensaver_is_visible() && !coverflow_is_open()) {
 		videoplayer_ui_resume();
 	}
 
@@ -2551,7 +2504,7 @@ static void power_timer_cb(lv_timer_t *timer) {
 	uint32_t off_idle_wall = boottime_ms() - g_last_active_boot_ms;
 
 	// 4. auto screen-off after the configured input-idle timeout
-	screen_idle_tick(input_idle, usb_now);
+	screen_idle_tick(input_idle);
 
 	// 4a-ter-pre. the panel a warning woke, once it has been read
 	low_battery_wake_expire(now, input_idle);
@@ -2679,9 +2632,6 @@ long power_get_max_brightness(void) { return brightness_max(); }
 
 void power_hold_screen_on(bool hold) {
 	g_screen_on_hold = hold;
-	if (hold) {
-		power_undock(); // the power menu, for one: to be read
-	}
 	if (!hold) {
 		// The hold was released after minutes of untouched screen (a library
 		// scan, the power menu): without resetting the idle clocks here the

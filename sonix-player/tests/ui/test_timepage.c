@@ -83,8 +83,7 @@ void power_screen_on(void) {
 void power_notify_activity(void) {}
 void power_pause_in_standby(lv_timer_t *timer) { (void)timer; }
 void power_set_button_hook(bool (*cb)(void)) { button_hook = cb; }
-static bool clock_up;
-bool chargeclock_is_visible(void) { return clock_up; }
+static bool flow_up;
 static int video_suspends;
 void videoplayer_ui_suspend(void) { video_suspends++; }
 void videoplayer_ui_resume(void) { video_suspends--; }
@@ -99,7 +98,7 @@ void player_sheet_attach_drag(lv_obj_t *obj, bool opening) { (void)obj; (void)op
 bool player_sheet_drag_active(void) { return false; }
 void coverflow_attach_edge(lv_obj_t *obj, gui_config_t *cfg) { (void)obj; (void)cfg; }
 bool coverflow_drag_active(void) { return false; }
-bool coverflow_is_open(void) { return false; }
+bool coverflow_is_open(void) { return flow_up; }
 void bootlogo_set(int choice, bool dark) { (void)choice; (void)dark; }
 bool bootpic_present(void) { return false; }
 void gui_notify_popup(const char *text) {
@@ -420,9 +419,8 @@ static void test_ringing(void) {
 	assert(!seen(tr("time_dismiss")));
 	alarmclock_remove(0);
 
-	// Over the charging clock: bright while it rings, dim again after, and a
-	// video under the clock stays put until the clock goes.
-	clock_up = true;
+	// Over Cover Flow: a video under that stays put until it goes.
+	flow_up = true;
 	ring_now();
 	assert(timepage_ring_showing() && video_suspends == 1);
 	pass(61000);
@@ -430,7 +428,7 @@ static void test_ringing(void) {
 	tap(seen(tr("time_dismiss")));
 	assert(!timepage_ring_showing() && video_suspends == 1);
 	video_suspends = 0;
-	clock_up = false;
+	flow_up = false;
 	alarmclock_remove(0);
 
 	// Play pressed on the remote answers it too.

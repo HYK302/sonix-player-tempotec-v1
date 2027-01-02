@@ -20,7 +20,6 @@ static const addon_t ADDONS[] = {
 	{"airpods", "airpods", "addon_airpods_note", "plugins_section_earbuds"},
 	// A book is not a music feature, and nobody would look for it under one.
 	{"ebook", "books", "addon_ebook_note", "plugins_section_library"},
-	{"coverflow", "cover_flow", "addon_coverflow_note", "plugins_section_player"},
 	// What the player does WITH the music: words on screen, the sound shaped,
 	// a line to two scrobblers.
 	{"lyrics", "addon_lyrics_label", "addon_lyrics_note", "plugins_section_features"},

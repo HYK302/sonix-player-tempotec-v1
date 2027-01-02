@@ -187,6 +187,7 @@ void panel_touch_flush(void) {}
 void videoplayer_ui_suspend(void) {}
 void videoplayer_ui_resume(void) {}
 bool videoplayer_ui_is_suspended(void) { return false; }
+bool coverflow_is_open(void) { return false; }
 void topbar_refresh_audio_outputs(void) {}
 const sysinfo_model_t *sysinfo_model(void) {
 	static const sysinfo_model_t model = {.tap_wake = false};
@@ -200,8 +201,8 @@ void display_wake_begin(lv_display_t *disp) {
 }
 void display_wake_end(lv_display_t *disp) { (void)disp; }
 static bool fb_black;		// what an unblank would present
-static unsigned pages_drawn; // anything but the dock, on a screen that is on
-static bool dock_up;
+static unsigned pages_drawn; // anything but what two presses bring, on a screen that is on
+static bool hook_up;
 void display_blacken(void) { fb_black = true; }
 bool display_wait_vsync(int frames) {
 	assert(nodes[BRIGHTNESS].value <= wake_hold);
@@ -211,7 +212,7 @@ bool display_wait_vsync(int frames) {
 
 static void flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels) {
 	fb_black = false;
-	if (g_screen_on && !dock_up) pages_drawn++;
+	if (g_screen_on && !hook_up) pages_drawn++;
 	(void)area;
 	(void)pixels;
 	lv_display_flush_ready(disp);
@@ -417,84 +418,34 @@ static void test_screensaver_idle_timeout(void) {
 	assert(input_idle_ms(test_ms) == 0);
 }
 
-// The dock: instead of dark for as long as the cable is in.
-static bool dock_agrees, dock_asked, dock_in_the_dark;
-static int dock_ends;
-static bool dock_hook(bool show, bool asked) {
-	dock_asked = asked;
-	if (show && asked && dock_in_the_dark) assert(nodes[BRIGHTNESS].value == 0);
-	if (show) return dock_up = dock_agrees;
-	dock_up = false;
-	dock_ends++;
-	return false;
+// What two presses bring: here it is only counted.
+static bool hook_agrees, hook_in_the_dark, hook_from_dark;
+static int hook_calls;
+static bool twice_hook(bool from_dark) {
+	if (hook_in_the_dark) assert(from_dark && nodes[BRIGHTNESS].value == 0);
+	hook_from_dark = from_dark;
+	hook_calls++;
+	return hook_up = hook_agrees;
 }
 
-static void test_dock(void) {
+static void test_idle(void) {
 	start_power(60, 60, 100, 0, true);
 	g_cfg.screen_off_enabled = true;
 	g_cfg.screen_off_timeout_ms = 30000;
-	power_set_dock_hook(dock_hook);
-
-	// No cable, or nothing to show: dark, as ever. A held screen is left alone.
-	dock_agrees = true;
-	screen_idle_tick(30000, false);
-	assert_dark(true);
-	power_screen_on();
-	dock_agrees = false;
-	screen_idle_tick(30000, true);
-	assert_dark(true);
-	power_screen_on();
-	dock_agrees = true;
-	screen_idle_tick(29999, true);
+	screen_idle_tick(29999);
 	power_hold_screen_on(true);
-	screen_idle_tick(30000, true);
-	assert(!power_is_docked() && !dock_up && g_hw_brightness == 60);
+	screen_idle_tick(30000);
 	power_hold_screen_on(false);
-
-	// Docked: at the user's own level, however long nobody touches it.
-	screen_idle_tick(30000, true);
-	assert(power_is_docked() && dock_up && !dock_asked && power_screen_is_on() && g_hw_brightness == 60);
-	for (int i = 0; i < 50; i++) screen_idle_tick(999999, true);
-	assert(power_is_docked());
-	power_set_brightness(70);
-	assert(g_hw_brightness == 70);
-	power_undock();
-	assert(!power_is_docked() && !dock_up && dock_ends == 1 && g_hw_brightness == 70 && input_idle_ms(test_ms) == 0);
-	power_undock();
-	assert(dock_ends == 1);
-
-	// The power button, and the wake after it.
-	screen_idle_tick(30000, true);
-	power_toggle_screen();
+	g_cfg.screen_off_enabled = false;
+	screen_idle_tick(999999);
+	assert(power_screen_is_on() && g_hw_brightness == 60);
+	g_cfg.screen_off_enabled = true;
+	screen_idle_tick(30000);
 	assert_dark(true);
-	assert(!power_is_docked() && dock_ends == 2);
-	power_toggle_screen();
-	assert(g_hw_brightness == 70 && !power_is_docked());
-
-	// The cable: one odd reading is not enough, a second of them is.
-	screen_idle_tick(30000, true);
-	screen_idle_tick(40000, false);
-	screen_idle_tick(40000, true);
-	for (int i = 0; i < DOCK_UNPLUG_TICKS - 1; i++) screen_idle_tick(40000, false);
-	assert(power_is_docked());
-	screen_idle_tick(40000, false);
-	assert_dark(true);
-	assert(dock_ends == 3);
+	screen_idle_tick(60000);
 	power_screen_on();
-
-	// Out while something rings over it: back to the page, lit.
-	screen_idle_tick(30000, true);
-	for (int i = 0; i < DOCK_UNPLUG_TICKS; i++) screen_idle_tick(0, false);
-	assert(power_screen_is_on() && !power_is_docked() && g_hw_brightness == 70 && dock_ends == 4);
-
-	// Something that has to be read, the power menu for one, ends it too.
-	screen_idle_tick(30000, true);
-	power_hold_screen_on(true);
-	assert(!power_is_docked() && g_hw_brightness == 70);
-	power_hold_screen_on(false);
-
+	assert(g_hw_brightness == 60);
 	assert_safe_writes(100);
-	power_set_dock_hook(NULL);
 }
 
 bool gui_post(void (*cb)(void *), void *user) {
@@ -512,12 +463,13 @@ static void press_key(void) {
 	take_power_button(twice);
 }
 
-// The dock has to be there before the first frame of the wake, over the saver.
+// It has to be there before the first frame of the wake, over the saver.
 static int wakes_seen;
 static bool saver_hook(void) {
 	if (g_screen_on) {
 		wakes_seen++;
-		assert(!power_is_docked() && nodes[BRIGHTNESS].value == 0);
+		hook_up = false;
+		assert(nodes[BRIGHTNESS].value == 0);
 	}
 	return false;
 }
@@ -532,10 +484,9 @@ static void leave_alone(void) {
 
 static void test_double_press(void) {
 	start_power(60, 60, 100, 0, true);
-	power_set_dock_hook(dock_hook);
+	power_set_double_press_hook(twice_hook);
 	power_set_wake_hook(saver_hook);
-	dock_agrees = true;
-	dock_ends = 0;
+	hook_agrees = true;
 	test_ms += 1000;
 
 	// One press on a lit screen puts it out there and then, one on a dark one lights it.
@@ -546,54 +497,47 @@ static void test_double_press(void) {
 	test_ms += 1000;
 	assert(!power_second_press_due());
 	press_key();
-	assert(power_screen_is_on() && !power_is_docked() && wakes_seen == 1);
+	assert(power_screen_is_on() && !hook_calls && wakes_seen == 1);
 
-	// Two on a lit one: straight to the dock, never dark, cable or not, for as
-	// long as it likes.
-	test_ms += 1000;
-	press_key();
-	test_ms += 200;
-	press_key();
-	assert(wakes_seen == 1 && !g_press_timer && power_is_docked() && dock_up && dock_asked && g_hw_brightness == 60);
-	for (int i = 0; i < 50; i++) screen_idle_tick(999999, false);
-	assert(power_is_docked() && power_screen_is_on());
+	// Two on a lit one: never dark, and two more are told again.
+	for (int i = 1; i <= 2; i++) {
+		test_ms += 1000;
+		press_key();
+		test_ms += 200;
+		press_key();
+		assert(wakes_seen == 1 && !g_press_timer && hook_calls == i && !hook_from_dark && g_hw_brightness == 60);
+	}
 
-	// One there puts the screen out, and the next lights the page.
+	// One puts the screen out as anywhere else.
 	test_ms += 1000;
 	press_key();
 	leave_alone();
 	assert_dark(true);
-	assert(!power_is_docked() && dock_ends == 1);
-	test_ms += 1000;
-	press_key();
-	assert(power_screen_is_on() && !power_is_docked());
 
-	// On a dark one, a slow second press still means the dock, though the lock
-	// screen is lit by then; later than that it is a first one.
+	// On a dark one, a slow second press still counts, though the lock screen is
+	// lit by then; later than that it is a first one.
 	test_ms += 1000;
+	hook_calls = 0;
 	press_key();
-	leave_alone();
-	test_ms += 1000;
-	press_key();
-	assert(power_screen_is_on() && !power_is_docked());
+	assert(power_screen_is_on() && !hook_calls);
 	assert(power_second_press_due());
 	press_key();
-	assert(power_is_docked() && power_screen_is_on());
+	assert(hook_calls == 1 && !hook_from_dark && power_screen_is_on());
 	test_ms += 1000;
 	press_key();
 	leave_alone();
 	assert_dark(true);
-	assert(!power_is_docked());
 
 	// While the lock screen is being drawn: replaced before the light is on.
 	static const uint32_t LATE[] = {365, 380, 395};
 	for (int i = 0; i < 3; i++) {
 		test_ms += 1000;
+		hook_calls = 0;
 		key_due = test_ms + LATE[i];
-		dock_in_the_dark = true;
+		hook_in_the_dark = true;
 		press_key();
-		dock_in_the_dark = false;
-		assert(!key_due && power_is_docked() && !g_power_button_pending && g_hw_brightness == 60);
+		hook_in_the_dark = false;
+		assert(!key_due && hook_calls == 1 && !g_power_button_pending && g_hw_brightness == 60);
 		test_ms += 1000;
 		press_key();
 		leave_alone();
@@ -601,17 +545,18 @@ static void test_double_press(void) {
 	}
 
 	// The second while the first is still lighting the screen, early in it or
-	// just as the picture is ready: the dock is the first thing to be seen.
+	// just as the picture is ready: what it brings is the first thing to be seen.
 	static const uint32_t DURING[] = {60, 150, 200, 300, 340};
 	for (int i = 0; i < 5; i++) {
 		test_ms += 1000;
+		hook_calls = 0;
 		key_due = test_ms + DURING[i];
-		dock_in_the_dark = true;
+		hook_in_the_dark = true;
 		pages_drawn = 0;
 		press_key();
-		dock_in_the_dark = false;
+		hook_in_the_dark = false;
 		assert(pages_drawn == 0 && !fb_black); // the lock screen never reached the panel
-		assert(!key_due && power_is_docked() && !g_power_button_pending && !g_power_key_twice);
+		assert(!key_due && hook_calls == 1 && !g_power_button_pending && !g_power_key_twice);
 		assert(g_hw_brightness == 60);
 		test_ms += 1000;
 		press_key();
@@ -621,13 +566,14 @@ static void test_double_press(void) {
 	// None: lit as soon as none can follow, and dark until then whatever the
 	// driver does to the backlight meanwhile.
 	test_ms += 1000;
+	hook_calls = 0;
 	uint32_t pressed = test_ms;
 	leak_ms = 0;
 	leak_due = test_ms + 290;
 	press_key();
 	leak_due = 0;
 	assert(leak_ms == 0);
-	assert(!power_is_docked() && pages_drawn && !fb_black);
+	assert(!hook_calls && pages_drawn && !fb_black);
 	assert(test_ms - pressed <= WAKE_LOOK_MS + WAKE_HOLD_FALLBACK_MS + 20);
 	test_ms += 1000;
 	press_key();
@@ -646,19 +592,7 @@ static void test_double_press(void) {
 	test_ms += 150;
 	pages_drawn = 0;
 	press_key();
-	assert(power_screen_is_on() && power_is_docked() && pages_drawn == 0);
-
-	// One that came up by itself stays when it is asked for as well.
-	power_undock();
-	screen_idle_tick(999999, true);
-	power_screen_on();
-	g_cfg.screen_off_enabled = true;
-	g_cfg.screen_off_timeout_ms = 30000;
-	screen_idle_tick(999999, true);
-	assert(power_is_docked() && !dock_asked && !g_dock_asked);
-	take_power_button(true);
-	assert(power_is_docked() && g_dock_asked);
-	power_undock();
+	assert(power_screen_is_on() && hook_calls == 1 && hook_from_dark && pages_drawn == 0);
 
 	// A wake by touch is none of the key's.
 	test_ms += 1000;
@@ -667,16 +601,16 @@ static void test_double_press(void) {
 	assert(!power_second_press_due());
 
 	// Nothing to show, or something up that must be read: the page stays.
-	dock_agrees = false;
+	hook_agrees = false;
 	press_key();
 	press_key();
-	assert(!power_is_docked() && power_screen_is_on());
-	dock_agrees = true;
+	assert(hook_calls == 2 && power_screen_is_on());
+	hook_agrees = true;
 	power_hold_screen_on(true);
 	take_power_button(true);
-	assert(!power_is_docked() && power_screen_is_on());
+	assert(hook_calls == 2 && power_screen_is_on());
 	power_hold_screen_on(false);
-	power_set_dock_hook(NULL);
+	power_set_double_press_hook(NULL);
 	power_set_wake_hook(NULL);
 }
 
@@ -726,7 +660,7 @@ int main(void) {
 	test_wake_cycles();
 	test_screen_off_during_capture();
 	test_screensaver_idle_timeout();
-	test_dock();
+	test_idle();
 	test_double_press();
 	test_charging_screen();
 	assert(power_sound_calls == 0); // screen, wake and charging transitions are not power events

@@ -75,6 +75,26 @@ bool playlist_is_junk_name(const char *name) {
 	return false;
 }
 
+// For Cover Flow: the order wanted is that of the table.
+static const struct {
+	const char *artist, *album_artist, *album;
+} FLOW[] = {
+	{"abba", "", "Arrival"},
+	{"ABBA", "", "Voulez-Vous"},
+	{"The Beatles", "", "Help!"},
+	{"Guest", "Beatles", "Let It Be"}, // filed under whose record it is
+	{"\xc3\x89toile", "", "Nuit"},
+	{"Zebra", "", "A Album"},
+	{"Zebra", "", "Z Album"},
+	{"Zebra", "", "1 Album"}, // after the letters, albums too
+	{"Somebody", "Various Artists", "Hits"},
+	{"Somebody", "various artists", "More Hits"},
+	{"!!!", "", "Louden"},
+	{"2Pac", "", "Me"},
+	{"\xec\x95\x84\xec\x9d\xb4\xec\x9c\xa0", "", "Palette"},
+};
+#define FLOW_COUNT ((int)(sizeof(FLOW) / sizeof(FLOW[0])))
+
 void metadata_read(const char *path, song_metadata_t *out) {
 	memset(out, 0, sizeof(*out));
 	const char *name = strrchr(path, '/');
@@ -82,6 +102,13 @@ void metadata_read(const char *path, song_metadata_t *out) {
 	snprintf(out->title, sizeof(out->title), "%s", name);
 	out->title[strcspn(out->title, ".")] = '\0';
 	snprintf(out->artist, sizeof(out->artist), "%s", "Someone");
+	int flow;
+	if (sscanf(name, "flow%d", &flow) == 1) {
+		snprintf(out->artist, sizeof(out->artist), "%s", FLOW[flow].artist);
+		snprintf(out->album_artist, sizeof(out->album_artist), "%s", FLOW[flow].album_artist);
+		snprintf(out->album, sizeof(out->album), "%s", FLOW[flow].album);
+		return;
+	}
 	if (strncmp(name, "bach", 4) == 0) {
 		snprintf(out->composer, sizeof(out->composer), "%s", "Bach");
 		snprintf(out->album, sizeof(out->album), "%s", "Suites");
@@ -167,6 +194,45 @@ static void scan(const char *dir) {
 	CHECK(!library_scan_running());
 }
 
+// The albums by artist and then by name, letters first; found again by the value
+// a track of theirs is asked for; and with no letters for a strip to go by.
+static void test_flow_order(const char *dir) {
+	char path[300], card[300];
+	snprintf(card, sizeof(card), "%s/flow", dir);
+	CHECK(mkdir(card, 0755) == 0);
+	for (int i = 0; i < FLOW_COUNT; i++) {
+		snprintf(path, sizeof(path), "flow%d.mp3", FLOW_COUNT - 1 - i);
+		put(card, path);
+	}
+	snprintf(path, sizeof(path), "%s/flow.db", dir);
+	CHECK(library_open(path));
+	scan(card);
+	library_index_t *index = library_index_open(LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL, LIBRARY_ORDER_ARTIST, false);
+	CHECK(library_index_count(index) == FLOW_COUNT);
+	seen[0] = '\0';
+	library_index_window(index, 0, FLOW_COUNT, row, NULL);
+	char want[600] = "";
+	for (int i = 0; i < FLOW_COUNT; i++) {
+		size_t used = strlen(want);
+		snprintf(want + used, sizeof(want) - used, "%s|", FLOW[i].album);
+		char value[300];
+		snprintf(path, sizeof(path), "%s/flow%d.mp3", card, i);
+		CHECK(library_track_album_value(path, value, sizeof(value)) && library_index_find_name(index, value) == i);
+	}
+	expect(__LINE__, seen, want);
+	int counts[LIBRARY_INDEX_BUCKETS];
+	CHECK(!library_index_buckets(index, counts));
+	library_index_close(index);
+	library_close();
+	for (int i = 0; i < FLOW_COUNT; i++) {
+		snprintf(path, sizeof(path), "%s/flow%d.mp3", card, i);
+		unlink(path);
+	}
+	rmdir(card);
+	snprintf(path, sizeof(path), "%s/flow.db", dir);
+	unlink(path);
+}
+
 int main(void) {
 	char dir[] = "/tmp/sonix-composers-XXXXXX", path[300], card[300];
 	CHECK(mkdtemp(dir) != NULL);
@@ -198,6 +264,7 @@ int main(void) {
 	LIST(LIBRARY_LIST_TRACKS, LIBRARY_FILTER_COMPOSER, "Bach", "bach1|bach2|");
 	LIST(LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_COMPILATION, NULL, "");
 	library_close();
+	test_flow_order(dir);
 
 	const char *const left[] = {"card/bach1.mp3", "card/bach2.mp3", "card/other.mp3", "library.db", "c.ini"};
 	for (size_t i = 0; i < sizeof(left) / sizeof(left[0]); i++) {

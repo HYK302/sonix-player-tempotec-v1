@@ -24,6 +24,7 @@
 #include "src/system/device/power.h"
 #include "src/system/device/screensaverpics.h"
 #include "src/gui/video/videoplayer_ui.h"
+#include "src/gui/nowplaying/coverflow.h"
 
 // Movement that turns a press into a drag, and how long the slide that follows
 // the release lasts. The dismiss threshold itself is a quarter of the screen,
@@ -419,12 +420,6 @@ static void request_next(void) {
 	snprintf(next_file, sizeof(next_file), "%s", chosen);
 	next_pending = true;
 	coverloader_request_screensaver(next_file, screen_w, screen_h, screen_w, DEFAULT_STRIP_H);
-}
-
-void screensaver_expect(void) {
-	if (saver && enabled) {
-		request_next();
-	}
 }
 
 // Takes delivery of a finished decode, if there is one. Cheap and non-blocking:
@@ -1116,7 +1111,7 @@ static void finish_hide(void) {
 	power_notify_activity(); // dismissing it counts as using the device
 
 	// Resume video if it was paused for the screensaver/screen-off.
-	if (videoplayer_ui_is_suspended()) {
+	if (videoplayer_ui_is_suspended() && !coverflow_is_open()) {
 		videoplayer_ui_resume();
 	}
 }

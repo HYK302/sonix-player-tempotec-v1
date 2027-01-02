@@ -100,7 +100,6 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/settings/timeset.h"
 #include "src/gui/streaming/streampage.h"
-#include "src/gui/time/chargeclock.h"
 #include "src/gui/time/timepage.h"
 #include "src/gui/weather/weatherpage.h"
 #include "src/gui/fonts/fonts.h"
@@ -554,10 +553,38 @@ static void modal_init(gui_config_t *cfg) {
 
 // --- notifications from the button threads ---
 
-// What covers the page without being a list: the lock screen, the clock, the
-// control centre, Cover Flow. The keys are the volume and play/pause there.
+// What covers the page without being a list: the lock screen, the control centre,
+// Cover Flow. The keys are the volume and play/pause there; Cover Flow is asked
+// before this is.
 static bool wheel_is_covered(void) {
-	return screensaver_is_visible() || chargeclock_is_visible() || quickpanel_is_open() || coverflow_is_open();
+	return screensaver_is_visible() || quickpanel_is_open() || coverflow_is_open();
+}
+
+// The wheel, Play and back while Cover Flow is up. True when that is all there is
+// to the press.
+static bool coverflow_key(gui_key_t key) {
+	if (!coverflow_is_open()) {
+		return false;
+	}
+	bool leaves = key == GUI_KEY_BACK || key == GUI_KEY_HOME || key == GUI_KEY_PLAYER;
+	if (screensaver_is_visible() || quickpanel_is_open() || timepage_ring_showing() || confirm_visible() ||
+		powermenu_is_open()) {
+		return leaves && !(key == GUI_KEY_BACK && confirm_visible()); // what is in front of it comes first
+	}
+	if (key == GUI_KEY_WHEEL_UP || key == GUI_KEY_WHEEL_DOWN) {
+		input_set_wheel(true);
+		coverflow_turn(key == GUI_KEY_WHEEL_DOWN);
+	} else if (key == GUI_KEY_SELECT) {
+		coverflow_select();
+	} else if (key == GUI_KEY_BACK) {
+		coverflow_back();
+	} else {
+		if (leaves) {
+			coverflow_close(false);
+		}
+		return false;
+	}
+	return true;
 }
 
 static void key_async_cb(void *user_data) {
@@ -581,6 +608,10 @@ static void key_async_cb(void *user_data) {
 			}
 			return;
 		}
+	}
+
+	if (coverflow_key(key)) {
+		return;
 	}
 
 	if (key == GUI_KEY_WHEEL_UP || key == GUI_KEY_WHEEL_DOWN) {
@@ -654,7 +685,7 @@ static void key_async_cb(void *user_data) {
 	case GUI_KEY_VOL_DOWN:
 		break; // answered and returned at the top of this function
 	case GUI_KEY_BACK:
-		if (screensaver_is_visible() || chargeclock_is_visible()) {
+		if (screensaver_is_visible()) {
 			return; // not a page to leave, and the one under it is not in sight
 		}
 		if (confirm_visible()) {
@@ -890,9 +921,7 @@ void gui_init(gui_config_t *cfg) {
 		main_menu_init(cfg);
 		music_init(cfg);
 	}
-	if (addons_enabled("coverflow")) {
-		coverflow_init(cfg);
-	}
+	coverflow_init(cfg);
 
 	// wireless section: the two radio pages first, so the section's tiles
 	// have somewhere to point and the control centre's round buttons have a
@@ -1163,8 +1192,6 @@ void gui_init(gui_config_t *cfg) {
 	// is also used for manual fallback, and its LVGL polling timer is ready if
 	// the user chooses that route.
 	timeset_init(cfg);
-
-	chargeclock_init(cfg);
 
 	// The menus lead to everything above. The lock lies over all of it, and under
 	// the alarm.
