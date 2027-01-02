@@ -1,10 +1,7 @@
-// Real medialist.c LVGL UI test for toggling the 2x2 album grid on and off.
-//
-// Opens the Albums list with album grid enabled, checks that the four tiles
-// sit in a 2x2 grid (102x122, covers 94x94, chevrons hidden), then turns the
-// setting off via medialist_set_album_grid(false) and checks that every row
-// returns to the single-column list layout (x = 0, full row width 228,
-// height 44, y = index * 48, 36x36 covers, chevrons visible).
+// The library's lists on the real medialist.c, in the iPod nano's format: songs
+// in rows of 30 with nothing but their names, records in rows of 50 under each
+// other with the cover at the left, an artist's under "All Songs", and the two
+// rows at the foot of On-The-Go. Nothing is a grid any more.
 
 #include <assert.h>
 #include <stdint.h>
@@ -16,8 +13,6 @@
 #include "lvgl/lvgl.h"
 #include "src/gui/board_profile.h"
 #include "src/gui/fonts/fonts.h"
-#include "src/gui/library/albumgrid.h"
-#include "src/gui/library/geniusui.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/library/playlistpage.h"
 #include "src/gui/nowplaying/coverloader.h"
@@ -25,6 +20,7 @@
 #include "src/gui/nowplaying/trackmenu.h"
 #include "src/gui/settings/musicsettings.h"
 #include "src/gui/shell/confirm.h"
+#include "src/gui/shell/ipodbar.h"
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/popover.h"
@@ -33,6 +29,7 @@
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
+#include "src/gui/shell/wheel.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/power.h"
@@ -69,44 +66,46 @@ static void init_fonts(void) {
 
 // ---- Stubs ----------------------------------------------------------------
 
-const char *tr(const char *key) { return key; }
+const char *tr(const char *key) { return strcmp(key, "songs_count") == 0 ? "%d Songs" : key; }
 void bootlogo_set(int choice, bool dark) { (void)choice; (void)dark; }
 bool bootpic_present(void) { return false; }
 
 void fonts_register_change(void (*cb)(void)) { (void)cb; }
 int fonts_text_size(void) { return FONTS_TEXT_NORMAL; }
 bool player_sheet_drag_active(void) { return false; }
+bool player_sheet_is_open(void) { return false; }
 void player_sheet_attach_drag(lv_obj_t *obj, bool opening) { (void)obj; (void)opening; }
 bool switcher_back_drag_active(void) { return false; }
 void switcher_attach_back_gesture(lv_obj_t *screen) { (void)screen; }
+void switcher_mark_fresh_start(lv_obj_t *screen) { (void)screen; }
 static int press_claims;
 void switcher_claim_press(void) { press_claims++; }
-void switcher_mark_fresh_start(lv_obj_t *screen) { (void)screen; }
+static int went_back;
+void switcher_navigate_back(void) { went_back++; }
 void switch_screen(lv_obj_t *target) {
 	if (target) {
 		lv_screen_load(target);
 	}
 }
-void switch_screen_no_history(lv_obj_t *target) { switch_screen(target); }
 
 lv_obj_t *player_screen = NULL;
 void player_play_file(const char *filepath) { (void)filepath; }
 void player_refresh_now_playing(void) {}
 void trackmenu_details_open(const char *path) { (void)path; }
-void geniusui_start(const char *seed_path) { (void)seed_path; }
 void playlistpage_add_track(const char *track_path) { (void)track_path; }
 void playlistpage_add_tracks(const char *const *paths, int count) { (void)paths; (void)count; }
 void playlistpage_add_favourites(const char *const *paths, int count) { (void)paths; (void)count; }
-static popover_item_t popover_items[8];
+static popover_item_t popover_items[12];
 static int popover_count;
 void popover_show(lv_obj_t *anchor, const popover_item_t *items, int count) {
 	(void)anchor;
-	assert(count <= 8);
+	assert(count <= 12);
 	memcpy(popover_items, items, (size_t)count * sizeof(*items));
 	popover_count = count;
 }
 void confirm_show(const char *title, const char *message, const char *ok_label, void (*on_ok)(void *user), void *user) {
-	(void)title; (void)message; (void)ok_label; (void)on_ok; (void)user;
+	(void)title; (void)message; (void)ok_label;
+	on_ok(user);
 }
 void gui_notify_no_card(void) {}
 void gui_notify_popup(const char *text) { (void)text; }
@@ -131,9 +130,18 @@ bool coverloader_take(int slot, cover_image_t *out, bool *finished) {
 void coverloader_release(int slot) { (void)slot; }
 void cover_free(cover_image_t *img) { (void)img; }
 
-void device_state_get(device_state_t *out) { memset(out, 0, sizeof(*out)); }
+static char playing_file[128], playing_album[64];
+void device_state_get(device_state_t *out) {
+	memset(out, 0, sizeof(*out));
+	snprintf(out->current_file, sizeof(out->current_file), "%s", playing_file);
+}
 void device_state_queue_changed(void) {}
-bool device_state_play_index(library_index_t *ix, int start_index) { (void)ix; (void)start_index; return false; }
+static int played = -1;
+bool device_state_play_index(library_index_t *ix, int start_index) {
+	free(ix);
+	played = start_index;
+	return true;
+}
 void device_state_play_list(const char *const *list, int count, int start_index) {
 	(void)list; (void)count; (void)start_index;
 }
@@ -145,6 +153,19 @@ const char *playlist_card_root(void) { return ""; }
 void playlist_set_album(const char *album) { (void)album; }
 void playlist_set_mode(playback_mode_t mode) { (void)mode; }
 bool playlists_remove_track(const char *name, const char *track_path) { (void)name; (void)track_path; return false; }
+static char renamed_to[64];
+static int deleted;
+bool playlists_exists(const char *name) { return strcmp(name, "On-The-Go 1") == 0 || strcmp(name, "On-The-Go 2") == 0; }
+bool playlists_rename(const char *old_name, const char *new_name) {
+	assert(strcmp(old_name, PLAYLISTS_ON_THE_GO) == 0);
+	snprintf(renamed_to, sizeof(renamed_to), "%s", new_name);
+	return true;
+}
+bool playlists_delete(const char *name) {
+	assert(strcmp(name, PLAYLISTS_ON_THE_GO) == 0);
+	deleted++;
+	return true;
+}
 int playlists_remove_positions(const char *name, const int *positions, int count) {
 	(void)name; (void)positions; (void)count; return 0;
 }
@@ -154,18 +175,9 @@ static const uint8_t GLYPH_BYTES[4] = {0xff, 0xff, 0xff, 0xff};
 	lv_image_dsc_t name = {.header = {.magic = LV_IMAGE_HEADER_MAGIC, .cf = LV_COLOR_FORMAT_A8, .w = 2, .h = 2, .stride = 2}, \
 								 .data = GLYPH_BYTES, .data_size = sizeof(GLYPH_BYTES)}
 
-DUMMY_ICON(icon_album);
-DUMMY_ICON(icon_album_corner);
-DUMMY_ICON(icon_arrow_down_up);
-DUMMY_ICON(icon_artist);
-DUMMY_ICON(icon_artist_album);
 DUMMY_ICON(icon_check);
 DUMMY_ICON(icon_chevron_right);
-DUMMY_ICON(icon_circle_play);
 DUMMY_ICON(icon_close);
-DUMMY_ICON(icon_ellipsis_vertical);
-DUMMY_ICON(icon_folder);
-DUMMY_ICON(icon_genre);
 DUMMY_ICON(icon_grip);
 DUMMY_ICON(icon_heart_filled);
 DUMMY_ICON(icon_heart_outline);
@@ -173,19 +185,7 @@ DUMMY_ICON(icon_list_plus);
 DUMMY_ICON(icon_list_queue);
 DUMMY_ICON(icon_list_x);
 DUMMY_ICON(icon_music2);
-DUMMY_ICON(icon_quality_cd);
-DUMMY_ICON(icon_quality_dsd);
-DUMMY_ICON(icon_quality_hifi);
-DUMMY_ICON(icon_quality_lossy);
-DUMMY_ICON(icon_reorder);
-DUMMY_ICON(icon_sort_az);
-DUMMY_ICON(icon_sort_date_new);
-DUMMY_ICON(icon_sort_date_old);
-DUMMY_ICON(icon_sort_year_asc);
-DUMMY_ICON(icon_sort_year_desc);
-DUMMY_ICON(icon_sort_za);
 DUMMY_ICON(icon_trash);
-DUMMY_ICON(icon_year);
 
 // ---- Fake library index (4 albums) ----------------------------------------
 
@@ -195,6 +195,10 @@ struct library_index {
 };
 
 static int fake_album_count = 4;
+// The list asked for last.
+static library_list_t opened_kind;
+static library_filter_t opened_filter;
+static char opened_value[64];
 
 static const struct {
 	const char *name;
@@ -211,7 +215,10 @@ bool library_is_open(void) { return true; }
 uint32_t library_play_counts_revision(void) { return 1; }
 library_index_t *library_index_open(library_list_t kind, library_filter_t filter, const char *value,
 									 library_order_t order, bool desc) {
-	(void)filter; (void)value; (void)order; (void)desc;
+	(void)order; (void)desc;
+	opened_kind = kind;
+	opened_filter = filter;
+	snprintf(opened_value, sizeof(opened_value), "%s", value ? value : "");
 	library_index_t *ix = calloc(1, sizeof(*ix));
 	ix->kind = kind;
 	ix->count = fake_album_count;
@@ -272,8 +279,6 @@ int library_index_year_starts(const library_index_t *ix, int *years, int *rows, 
 	}
 	return n;
 }
-// The third track carries no number.
-int library_index_track_number(const library_index_t *ix, int index) { (void)ix; return index == 2 ? 0 : index + 1; }
 char library_index_letter(const char *name) { return name && name[0] ? name[0] : '#'; }
 int library_index_slot(char letter) {
 	if (letter >= 'A' && letter <= 'Z') {
@@ -281,8 +286,16 @@ int library_index_slot(char letter) {
 	}
 	return 0;
 }
-int library_index_find_name(const library_index_t *ix, const char *name) { (void)ix; (void)name; return -1; }
-int library_index_find_path(const library_index_t *ix, const char *path) { (void)ix; (void)path; return -1; }
+static int number_in(const library_index_t *ix, const char *text, const char *format) {
+	int number = 0;
+	return ix && sscanf(text, format, &number) == 1 && number <= ix->count ? number - 1 : -1;
+}
+int library_index_find_name(const library_index_t *ix, const char *name) { return number_in(ix, name, "Album %d"); }
+int library_index_find_path(const library_index_t *ix, const char *path) {
+	return number_in(ix, path, "/music/artist/album_%d");
+}
+// "Mezzanine" has one song, every other record thirteen.
+int library_album_track_count(const char *value) { return strcmp(value, "Mezzanine") == 0 ? 1 : 13; }
 void library_album_title(const char *value, char *out, size_t size) {
 	snprintf(out, size, "%s", value ? value : "");
 }
@@ -291,25 +304,10 @@ bool library_album_same(const char *a, const char *b) { return a && b && strcmp(
 // synthetic, so none of them is explicit.
 bool library_track_explicit(const char *path) { (void)path; return false; }
 bool library_album_explicit(const char *value) { (void)value; return false; }
-bool library_album_artist(const char *album, char *out, size_t size) {
-	(void)album;
-	if (out && size) {
-		out[0] = '\0';
-	}
-	return false;
-}
 bool library_track_album_value(const char *path, char *out, size_t out_size) {
 	(void)path;
-	if (out && out_size) {
-		out[0] = '\0';
-	}
-	return false;
-}
-library_quality_t library_track_quality(const char *path, int *rate_out, int *bits_out) {
-	(void)path;
-	if (rate_out) *rate_out = 0;
-	if (bits_out) *bits_out = 0;
-	return LIBRARY_QUALITY_NONE;
+	snprintf(out, out_size, "%s", playing_album);
+	return playing_album[0] != '\0';
 }
 bool library_fav_contains(const char *path) { (void)path; return false; }
 bool library_fav_toggle(const char *path, const char *name, const char *artist) {
@@ -336,31 +334,56 @@ static lv_obj_t *find_label(lv_obj_t *obj, const char *text) {
 	return NULL;
 }
 
-static lv_obj_t *find_image(lv_obj_t *obj, const void *src) {
-	uint32_t count = lv_obj_get_child_count(obj);
-	for (uint32_t i = 0; i < count; i++) {
-		lv_obj_t *child = lv_obj_get_child(obj, (int32_t)i);
-		if (lv_obj_check_type(child, &lv_image_class) && lv_image_get_src(child) == src) {
-			return child;
-		}
-		lv_obj_t *found = find_image(child, src);
-		if (found) {
-			return found;
-		}
-	}
-	return NULL;
+// A row hangs off the canvas, the canvas off the list.
+static lv_obj_t *row_named(lv_obj_t *screen, const char *text) {
+	lv_obj_t *label = find_label(screen, text);
+	return label ? lv_obj_get_parent(label) : NULL;
 }
 
-static lv_obj_t *button_of(lv_obj_t *label) {
-	lv_obj_t *obj = label;
-	while (obj && !lv_obj_check_type(obj, &lv_button_class)) {
-		obj = lv_obj_get_parent(obj);
+static lv_obj_t *list_of(lv_obj_t *row) { return lv_obj_get_parent(lv_obj_get_parent(row)); }
+
+// Where a text's baseline is in its row.
+static int base_of(lv_obj_t *label) {
+	const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
+	return lv_obj_get_y(label) + lv_font_get_line_height(font) - font->base_line;
+}
+
+// A record: its cover square at the left edge, the name over the second line.
+static void check_record(lv_obj_t *screen, const char *name, const char *second, int y) {
+	lv_obj_t *row = row_named(screen, name);
+	assert(row && !lv_obj_is_hidden(row));
+	assert(lv_obj_get_x(row) == 0 && lv_obj_get_y(row) == y && lv_obj_get_height(row) == 50);
+	lv_obj_t *icon = lv_obj_get_child(row, 0);
+	assert(!lv_obj_is_hidden(icon) && lv_obj_get_x(icon) == 0 && lv_obj_get_y(icon) == 0);
+	assert(lv_obj_get_width(icon) == 50 && lv_obj_get_height(icon) == 50);
+	lv_obj_t *label = lv_obj_get_child(row, 1), *detail = lv_obj_get_child(row, 2);
+	assert(lv_obj_get_x(label) == 60 && base_of(label) == 21);
+	assert(!lv_obj_is_hidden(detail) && lv_obj_get_x(detail) == 60 && base_of(detail) == 39);
+	assert(strcmp(lv_label_get_text(detail), second) == 0);
+}
+
+static void menu_pick(const char *tag) {
+	for (int i = 0; i < popover_count; i++) {
+		if (strcmp(popover_items[i].label, tag) == 0) {
+			popover_items[i].action(popover_items[i].user);
+			return;
+		}
 	}
-	return obj;
+	fprintf(stderr, "no '%s' in the menu\n", tag);
+	assert(!"menu item");
+}
+
+static bool menu_has(const char *tag) {
+	for (int i = 0; i < popover_count; i++) {
+		if (strcmp(popover_items[i].label, tag) == 0) {
+			return true;
+		}
+	}
+	return false;
 }
 
 static void dump_snapshot(lv_obj_t *screen, const char *tag) {
-	const char *prefix = getenv("SONIX_ALBUMGRID_SNAPSHOTS");
+	const char *prefix = getenv("SONIX_LISTS_SNAPSHOTS");
 	if (!prefix || !prefix[0]) {
 		return;
 	}
@@ -412,206 +435,130 @@ int main(void) {
 	medialist_tracks_screen = lv_obj_create(NULL);
 	medialist_albums_screen = lv_obj_create(NULL);
 	medialist_init(&cfg);
-	medialist_set_album_grid(true);
+
+	// Every record: one under the other, whose it is on the second line.
 	medialist_open("albums", LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL);
-	lv_screen_load(medialist_screen);
 	lv_obj_update_layout(medialist_screen);
-	dump_snapshot(medialist_screen, "grid");
-
-	// Check 2x2 grid geometry on all 4 tiles.
-	lv_area_t body_a;
-	lv_obj_t *lbl0 = find_label(medialist_screen, ALBUMS[0].name);
-	assert(lbl0);
-	lv_obj_t *btn0 = button_of(lbl0);
-	assert(btn0);
-	lv_obj_get_coords(lv_obj_get_parent(btn0), &body_a);
-
-	albumgrid_metrics_t m;
-	albumgrid_measure(228, 248, lv_font_get_line_height(&font_ui_14), &m);
-	assert(m.columns == 2 && m.rows == 2);
-	// The grid is centred: the same air on both sides of it.
-	int inset = (228 - (2 * m.tile_w + m.gap)) / 2;
-	assert(inset > 0);
+	dump_snapshot(medialist_screen, "records");
 	for (int i = 0; i < 4; i++) {
-		lv_obj_t *lbl = find_label(medialist_screen, ALBUMS[i].name);
-		assert(lbl);
-		lv_obj_t *btn = button_of(lbl);
-		assert(btn);
-		lv_area_t ba, la;
-		lv_obj_get_coords(btn, &ba);
-		lv_obj_get_coords(lbl, &la);
-		assert(ba.x1 - body_a.x1 == inset + albumgrid_tile_x(i, &m));
-		assert(ba.y1 - body_a.y1 == albumgrid_tile_y(i, &m));
-		assert(ba.x2 - ba.x1 + 1 == m.tile_w);
-		assert(ba.y2 - ba.y1 + 1 == m.tile_h);
-		lv_obj_t *icon = lv_obj_get_child(btn, 0);
-		lv_obj_t *chev = lv_obj_get_child(btn, 3);
-		lv_area_t ia;
-		lv_obj_get_coords(icon, &ia);
-		assert(ia.x2 - ia.x1 + 1 == m.cover);
-		assert(ia.y2 - ia.y1 + 1 == m.cover);
-		assert(lv_obj_is_hidden(chev));
-		assert(la.x2 - la.x1 + 1 >= m.cover - 4);
+		check_record(medialist_screen, ALBUMS[i].name, ALBUMS[i].artist, i * 50);
+		assert(lv_obj_get_width(row_named(medialist_screen, ALBUMS[i].name)) == W);
 	}
 
-	// Long-press album 0 and tap album 1 in grid mode: the header title hides
-	// instead of truncating to "A...", and the check mark sits cleanly inside
-	// the top-right corner of each selected tile without clipping.
-	lv_obj_t *title_lbl = find_label(medialist_screen, "albums");
-	assert(title_lbl && !lv_obj_is_hidden(title_lbl));
-	lv_obj_send_event(btn0, LV_EVENT_LONG_PRESSED, NULL);
-	lv_obj_t *btn1 = button_of(find_label(medialist_screen, ALBUMS[1].name));
-	assert(btn1);
-	lv_obj_send_event(btn1, LV_EVENT_CLICKED, NULL);
-	lv_obj_update_layout(medialist_screen);
-	dump_snapshot(medialist_screen, "selected");
-
-	assert(lv_obj_is_hidden(title_lbl));
-	lv_obj_t *sel_btns[2] = {btn0, btn1};
-	for (int i = 0; i < 2; i++) {
-		lv_obj_t *chk = lv_obj_get_child(sel_btns[i], 4);
-		assert(chk && !lv_obj_is_hidden(chk));
-		lv_area_t ba, ca;
-		lv_obj_get_coords(sel_btns[i], &ba);
-		lv_obj_get_coords(chk, &ca);
-		assert(ca.x1 >= ba.x1 && ca.x2 <= ba.x2);
-		assert(ca.y1 >= ba.y1 && ca.y2 <= ba.y2);
-		assert(ca.y1 <= ba.y1 + 10);
-		assert(ca.x2 >= ba.x2 - 10);
-	}
-
-	// Tap the two selected tiles again to exit selection mode and restore the header.
-	lv_obj_send_event(btn0, LV_EVENT_CLICKED, NULL);
-	lv_obj_send_event(btn1, LV_EVENT_CLICKED, NULL);
-	lv_obj_update_layout(medialist_screen);
-	assert(!lv_obj_is_hidden(title_lbl));
-
-	// Disable album grid and verify immediate restoration to list layout.
-	medialist_set_album_grid(false);
-	lv_obj_update_layout(medialist_screen);
-	dump_snapshot(medialist_screen, "list");
-
-	for (int i = 0; i < 4; i++) {
-		lv_obj_t *lbl = find_label(medialist_screen, ALBUMS[i].name);
-		assert(lbl);
-		lv_obj_t *btn = button_of(lbl);
-		assert(btn);
-		lv_area_t ba, la, ia;
-		lv_obj_get_coords(btn, &ba);
-		lv_obj_get_coords(lbl, &la);
-		lv_obj_t *icon = lv_obj_get_child(btn, 0);
-		lv_obj_t *chev = lv_obj_get_child(btn, 3);
-		lv_obj_get_coords(icon, &ia);
-		assert(ba.x1 - body_a.x1 == 0);
-		assert(ba.y1 - body_a.y1 == i * 49);
-		assert(ba.x2 - ba.x1 + 1 == 228);
-		assert(ba.y2 - ba.y1 + 1 == 44);
-		assert(ia.x2 - ia.x1 + 1 == 36);
-		assert(ia.y2 - ia.y1 + 1 == 36);
-		assert(!lv_obj_is_hidden(chev));
-		assert(la.x2 - la.x1 + 1 > 120);
-	}
-
-	// Re-enable album grid while on another list (Artists), then open Albums.
+	// An artist opens on the records, "All Songs" over them, and there the second
+	// line is how many songs a record has.
 	medialist_open("artists", LIBRARY_LIST_ARTISTS, LIBRARY_FILTER_NONE, NULL);
-	medialist_set_album_grid(true);
-	medialist_open("albums", LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL);
 	lv_obj_update_layout(medialist_screen);
-	lv_area_t b1;
-	lv_obj_get_coords(button_of(find_label(medialist_screen, ALBUMS[1].name)), &b1);
-	assert(b1.x1 - body_a.x1 == inset + albumgrid_tile_x(1, &m));
-	assert(b1.y1 - body_a.y1 == 0);
-	assert(b1.x2 - b1.x1 + 1 == m.tile_w);
+	lv_obj_t *artist = row_named(medialist_screen, ALBUMS[1].name);
+	assert(lv_obj_get_height(artist) == 30 && lv_obj_is_hidden(lv_obj_get_child(artist, 0)));
+	lv_obj_send_event(artist, LV_EVENT_CLICKED, NULL);
+	assert(lv_screen_active() == medialist_albums_screen);
+	assert(opened_kind == LIBRARY_LIST_ALBUMS && opened_filter == LIBRARY_FILTER_ARTIST);
+	assert(strcmp(opened_value, ALBUMS[1].name) == 0);
+	lv_obj_update_layout(medialist_albums_screen);
+	dump_snapshot(medialist_albums_screen, "artist");
+	lv_obj_t *all = row_named(medialist_albums_screen, "all_songs");
+	assert(all && !lv_obj_is_hidden(all) && lv_obj_get_y(all) == 0 && lv_obj_get_height(all) == 50);
+	for (int i = 0; i < 4; i++) {
+		check_record(medialist_albums_screen, ALBUMS[i].name, i == 2 ? "one_song" : "13 Songs", 50 + i * 50);
+	}
+	lv_obj_send_event(all, LV_EVENT_CLICKED, NULL);
+	assert(lv_screen_active() == medialist_tracks_screen);
+	assert(opened_kind == LIBRARY_LIST_TRACKS && opened_filter == LIBRARY_FILTER_ARTIST);
+	assert(strcmp(opened_value, ALBUMS[1].name) == 0);
 
-	// Regression: an artist (or full album list) with more than ROW_POOL albums
-	// -- especially odd totals like 13, 17, or 19 -- must bind and show every
-	// album right down to the final tile when scrolled to the bottom of the 2x2
-	// grid, and rebind cleanly when scrolling back up.
+	// A record opens on its songs: names and nothing else. The one that is on
+	// gives way to the speaker.
+	snprintf(playing_file, sizeof(playing_file), "%s", ALBUMS[2].path);
+	medialist_notify_now_playing();
+	lv_screen_load(medialist_albums_screen);
+	lv_obj_send_event(row_named(medialist_albums_screen, ALBUMS[0].name), LV_EVENT_CLICKED, NULL);
+	assert(opened_kind == LIBRARY_LIST_TRACKS && opened_filter == LIBRARY_FILTER_ALBUM);
+	lv_obj_update_layout(medialist_tracks_screen);
+	dump_snapshot(medialist_tracks_screen, "songs");
+	for (int i = 0; i < 4; i++) {
+		lv_obj_t *row = row_named(medialist_tracks_screen, ALBUMS[i].name);
+		lv_obj_t *label = lv_obj_get_child(row, 1);
+		assert(lv_obj_get_y(row) == i * 30 && lv_obj_get_height(row) == 30);
+		assert(lv_obj_get_x(label) == 5 && base_of(label) == 21);
+		assert(lv_obj_is_hidden(lv_obj_get_child(row, 0)) && lv_obj_is_hidden(lv_obj_get_child(row, 2)));
+		assert(lv_obj_get_width(label) == (i == 2 ? 209 : 230));
+	}
+	lv_obj_send_event(row_named(medialist_tracks_screen, ALBUMS[3].name), LV_EVENT_CLICKED, NULL);
+	assert(played == 3);
+	playing_file[0] = '\0';
+
+	// Held, a song is asked what to do with it; "Select" brings the strip in
+	// between the title and the list, and letting go of the last one takes it away.
+	lv_obj_t *song0 = row_named(medialist_tracks_screen, ALBUMS[0].name);
+	lv_obj_t *song1 = row_named(medialist_tracks_screen, ALBUMS[1].name);
+	lv_obj_t *songs = list_of(song0);
+	lv_obj_send_event(song0, LV_EVENT_LONG_PRESSED, NULL);
+	assert(menu_has("add_to_queue") && menu_has("add_to_playlist") && menu_has("details"));
+	menu_pick("medialist_select");
+	lv_obj_send_event(song1, LV_EVENT_CLICKED, NULL);
+	lv_obj_update_layout(medialist_tracks_screen);
+	dump_snapshot(medialist_tracks_screen, "selected");
+	assert(lv_obj_get_y(songs) == IPODBAR_H + 36 && lv_obj_get_height(songs) == H - IPODBAR_H - 36);
+	played = -1;
+	lv_obj_send_event(song0, LV_EVENT_CLICKED, NULL);
+	lv_obj_send_event(song1, LV_EVENT_CLICKED, NULL);
+	assert(played == -1);
+	lv_obj_update_layout(medialist_tracks_screen);
+	assert(lv_obj_get_y(songs) == IPODBAR_H && lv_obj_get_height(songs) == H - IPODBAR_H);
+
+	// On-The-Go ends in two rows no other playlist has. Saved, it takes the next
+	// number that is free; cleared, it goes. Both leave the page.
+	medialist_open("Road", LIBRARY_LIST_PLAYLIST, LIBRARY_FILTER_NONE, "Road");
+	lv_obj_t *save = row_named(medialist_tracks_screen, "on_the_go_save");
+	lv_obj_t *clear = row_named(medialist_tracks_screen, "on_the_go_clear");
+	assert(save && clear && lv_obj_is_hidden(save) && lv_obj_is_hidden(clear));
+	medialist_open(PLAYLISTS_ON_THE_GO, LIBRARY_LIST_PLAYLIST, LIBRARY_FILTER_NONE, PLAYLISTS_ON_THE_GO);
+	lv_obj_update_layout(medialist_tracks_screen);
+	dump_snapshot(medialist_tracks_screen, "on-the-go");
+	assert(!lv_obj_is_hidden(save) && lv_obj_get_y(save) == 4 * 30);
+	assert(!lv_obj_is_hidden(clear) && lv_obj_get_y(clear) == 5 * 30);
+	lv_obj_send_event(save, LV_EVENT_CLICKED, NULL);
+	assert(strcmp(renamed_to, "On-The-Go 3") == 0 && went_back == 1 && deleted == 0);
+	lv_obj_send_event(clear, LV_EVENT_CLICKED, NULL);
+	assert(deleted == 1 && went_back == 2);
+
+	// More records than there are row objects: each where it belongs on the way
+	// down and bound again on the way up.
 	const int counts_to_check[] = {13, 16, 17, 19, 35};
 	for (size_t ci = 0; ci < sizeof(counts_to_check) / sizeof(counts_to_check[0]); ci++) {
 		int total = counts_to_check[ci];
 		fake_album_count = total;
-
-		char artist_name[64];
-		snprintf(artist_name, sizeof(artist_name), "Prolific Artist %d", total);
-		medialist_open(artist_name, LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_ARTIST, artist_name);
+		char name[64];
+		snprintf(name, sizeof(name), "Prolific Artist %d", total);
+		medialist_open(name, LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_ARTIST, name);
 		lv_obj_update_layout(medialist_albums_screen);
-
-		lv_obj_t *lbl_first = find_label(medialist_albums_screen, "Album 01");
-		assert(lbl_first);
-		lv_obj_t *artist_body = lv_obj_get_parent(button_of(lbl_first));
-		lv_obj_t *artist_list = lv_obj_get_parent(artist_body);
-		assert(lv_obj_get_height(artist_body) == albumgrid_canvas_height(total, &m));
-
-		// Walk every tile down to the bottom and verify it sits inside the
-		// viewport at its exact 2x2 grid position.
-		for (int idx = 0; idx < total; idx++) {
-			lv_obj_scroll_to_y(artist_list, albumgrid_tile_y(idx, &m), LV_ANIM_OFF);
-			lv_obj_send_event(artist_list, LV_EVENT_SCROLL, NULL);
+		lv_obj_t *list = list_of(row_named(medialist_albums_screen, "Album 01"));
+		assert(lv_obj_get_height(lv_obj_get_child(list, 0)) == 50 + total * 50);
+		for (int step = 0; step < 2 * total; step++) {
+			int i = step < total ? step : 2 * total - 1 - step;
+			lv_obj_scroll_to_y(list, 50 + i * 50, LV_ANIM_OFF);
 			lv_obj_update_layout(medialist_albums_screen);
-
-			char expected[64];
-			snprintf(expected, sizeof(expected), "Album %02d", idx + 1);
-			lv_obj_t *lbl = find_label(medialist_albums_screen, expected);
-			assert(lbl);
-			lv_obj_t *tile = button_of(lbl);
-			assert(tile && !lv_obj_is_hidden(tile));
-			lv_area_t abody_a, tile_a, list_a;
-			lv_obj_get_coords(artist_body, &abody_a);
-			lv_obj_get_coords(tile, &tile_a);
-			lv_obj_get_coords(artist_list, &list_a);
-			assert(tile_a.x1 - abody_a.x1 == inset + albumgrid_tile_x(idx, &m));
-			assert(tile_a.y1 - abody_a.y1 == albumgrid_tile_y(idx, &m));
-			assert(tile_a.y1 >= list_a.y1 && tile_a.y2 <= list_a.y2);
-		}
-
-		// Reopening the same 17-album artist at the bottom preserves scroll and
-		// keeps Album 17 bound and visible.
-		if (total == 17) {
-			medialist_open(artist_name, LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_ARTIST, artist_name);
-			lv_obj_update_layout(medialist_albums_screen);
-			lv_obj_t *lbl17 = find_label(medialist_albums_screen, "Album 17");
-			assert(lbl17 && !lv_obj_is_hidden(button_of(lbl17)));
-		}
-
-		// Walk every tile back up to Album 01 to verify paired rows rebind cleanly.
-		for (int idx = total - 1; idx >= 0; idx--) {
-			lv_obj_scroll_to_y(artist_list, albumgrid_tile_y(idx, &m), LV_ANIM_OFF);
-			lv_obj_send_event(artist_list, LV_EVENT_SCROLL, NULL);
-			lv_obj_update_layout(medialist_albums_screen);
-
-			char expected[64];
-			snprintf(expected, sizeof(expected), "Album %02d", idx + 1);
-			lv_obj_t *lbl = find_label(medialist_albums_screen, expected);
-			assert(lbl && !lv_obj_is_hidden(button_of(lbl)));
-		}
-
-		// Also verify the top-level Albums panel with 17 albums.
-		if (total == 17) {
-			medialist_open("albums_17", LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL);
-			lv_obj_update_layout(medialist_screen);
-			lv_obj_t *top_lbl1 = find_label(medialist_screen, "Album 01");
-			assert(top_lbl1);
-			lv_obj_t *top_list = lv_obj_get_parent(lv_obj_get_parent(button_of(top_lbl1)));
-			lv_obj_scroll_to_y(top_list, albumgrid_tile_y(16, &m), LV_ANIM_OFF);
-			lv_obj_send_event(top_list, LV_EVENT_SCROLL, NULL);
-			lv_obj_update_layout(medialist_screen);
-			lv_obj_t *top_lbl17 = find_label(medialist_screen, "Album 17");
-			assert(top_lbl17 && !lv_obj_is_hidden(button_of(top_lbl17)));
+			snprintf(name, sizeof(name), "Album %02d", i + 1);
+			lv_obj_t *row = row_named(medialist_albums_screen, name);
+			assert(row && !lv_obj_is_hidden(row) && lv_obj_get_y(row) == 50 + i * 50);
+			assert(lv_obj_get_width(row) == W - THEME_IPOD_SCROLLBAR_W);
+			lv_area_t a;
+			lv_obj_get_coords(row, &a);
+			assert(a.y1 >= IPODBAR_H && a.y2 < H);
 		}
 	}
 
-	// Verify A-Z strip jump on a 60-album grid lands at albumgrid_tile_y(30, &m)
-	// rather than list-mode 30 * ROW_PITCH.
+	// The A-Z strip over 60 records: a letter lands on its first row.
 	medialist_open("artists", LIBRARY_LIST_ARTISTS, LIBRARY_FILTER_NONE, NULL);
 	fake_album_count = 60;
 	medialist_open("albums_60", LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL);
 	lv_obj_update_layout(medialist_screen);
 	lv_obj_t *top_lbl1 = find_label(medialist_screen, "Album 01");
 	assert(top_lbl1);
-	lv_obj_t *top_list = lv_obj_get_parent(lv_obj_get_parent(button_of(top_lbl1)));
+	lv_obj_t *top_list = list_of(lv_obj_get_parent(top_lbl1));
 	// Scrolling alone does not bring the A-Z strip up.
-	lv_obj_scroll_to_y(top_list, m.pitch_y, LV_ANIM_OFF);
+	lv_obj_scroll_to_y(top_list, 50, LV_ANIM_OFF);
 	lv_obj_send_event(top_list, LV_EVENT_SCROLL, NULL);
 	lv_obj_update_layout(medialist_screen);
 	lv_obj_t *letter_o = find_label(medialist_screen, "O");
@@ -648,18 +595,17 @@ int main(void) {
 	lv_indev_read(indev);
 	lv_obj_update_layout(medialist_screen);
 
-	assert(lv_obj_get_scroll_y(top_list) == albumgrid_tile_y(30, &m));
+	assert(lv_obj_get_scroll_y(top_list) == 30 * 50);
 	lv_obj_t *lbl31 = find_label(medialist_screen, "Album 31");
-	assert(lbl31 && !lv_obj_is_hidden(button_of(lbl31)));
+	assert(lbl31 && !lv_obj_is_hidden(lv_obj_get_parent(lbl31)));
 
 	// By year the strip jumps to years the way it jumps to letters: 60 albums,
 	// 30 years, and a tap on '99 lands on the first album of 1999.
-	lv_obj_t *sort = find_image(medialist_screen, &icon_sort_az);
-	assert(sort);
-	lv_obj_send_event(button_of(sort), LV_EVENT_CLICKED, NULL);
+	lv_obj_send_event(row_named(medialist_screen, "Album 31"), LV_EVENT_LONG_PRESSED, NULL);
+	menu_pick("medialist_sort");
 	assert(popover_count == 6);
 	popover_items[4].action(popover_items[4].user); // year, ascending
-	lv_obj_scroll_to_y(top_list, m.pitch_y, LV_ANIM_OFF);
+	lv_obj_scroll_to_y(top_list, 50, LV_ANIM_OFF);
 	lv_obj_send_event(top_list, LV_EVENT_SCROLL, NULL);
 	lv_obj_update_layout(medialist_screen);
 	lv_obj_t *year_label = find_label(medialist_screen, "90");
@@ -690,7 +636,7 @@ int main(void) {
 	lv_indev_read(indev);
 	lv_obj_update_layout(medialist_screen);
 	assert(find_label(medialist_screen, "1999"));
-	assert(lv_obj_get_scroll_y(top_list) == albumgrid_tile_y(18, &m));
+	assert(lv_obj_get_scroll_y(top_list) == 18 * 50);
 	dump_snapshot(medialist_screen, "year-jump");
 	// Left alone, it goes.
 	for (int i = 0; i < 20; i++) {
@@ -699,24 +645,21 @@ int main(void) {
 	}
 	assert(lv_obj_is_hidden(lv_obj_get_parent(year_label)));
 
-	// Inside an album the rows carry track numbers, not covers.
-	fake_album_count = 4;
-	medialist_open("In Rainbows", LIBRARY_LIST_TRACKS, LIBRARY_FILTER_ALBUM, "In Rainbows");
+	// From Now Playing a list begins on the song that is on, and on its record.
+	fake_album_count = 200;
+	snprintf(playing_file, sizeof(playing_file), "/music/artist/album_120/01.flac");
+	snprintf(playing_album, sizeof(playing_album), "Album 150");
+	medialist_open_at_playing("All", LIBRARY_LIST_TRACKS, LIBRARY_FILTER_ALBUM, "All");
 	lv_obj_update_layout(medialist_tracks_screen);
-	dump_snapshot(medialist_tracks_screen, "tracks");
-	for (int i = 0; i < 4; i++) {
-		char number[8];
-		snprintf(number, sizeof(number), "%d", i + 1);
-		lv_obj_t *lbl = find_label(medialist_tracks_screen, number);
-		assert(lbl && !lv_obj_is_hidden(lbl));
-		assert(lv_obj_is_hidden(lv_obj_get_child(lv_obj_get_parent(lbl), 0)));
-	}
-	// Every other track list keeps its covers.
-	medialist_open("tracks", LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE, NULL);
-	lv_obj_t *any = find_label(medialist_tracks_screen, "1");
-	assert(any && lv_obj_is_hidden(any));
-	assert(!lv_obj_is_hidden(lv_obj_get_child(lv_obj_get_parent(any), 0)));
+	lv_obj_t *row = row_named(medialist_tracks_screen, "Album 120");
+	assert(row && !lv_obj_is_hidden(row));
+	assert(lv_obj_get_scroll_y(list_of(row)) == 119 * 30 - (300 - 30) / 2);
+	medialist_open_at_playing("Artist", LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_ARTIST, "Artist");
+	lv_obj_update_layout(medialist_albums_screen);
+	row = row_named(medialist_albums_screen, "Album 150");
+	assert(row && !lv_obj_is_hidden(row));
+	assert(lv_obj_get_scroll_y(list_of(row)) == 150 * 50 - (300 - 50) / 2);
 
-	printf("albumgrid-ui: 2x2 grid toggles on and restores clean single-column list rows\n");
+	printf("lists-ui: songs, records, All Songs, On-The-Go, selection and the jump strips\n");
 	return 0;
 }

@@ -424,7 +424,6 @@ static bool back_gesture_off;
 // A deliberate upward drag returns to the main menu. Keep it recognizably
 // vertical, and yield immediately to LVGL scrolling or the player's sheets.
 #define HOME_SWIPE_COMMIT_PX 72
-#define HOME_SWIPE_EDGE_PX 48
 static bool home_swiping;
 static lv_point_t home_swipe_start;
 
@@ -442,11 +441,6 @@ static void home_swipe_cb(lv_event_t *e) {
 			return;
 		}
 		lv_indev_get_point(indev, &home_swipe_start);
-		// In stock-gesture mode the bottom edge belongs to the control centre.
-		if (gestures_stock() && home_swipe_start.y >= lv_display_get_vertical_resolution(NULL) - HOME_SWIPE_EDGE_PX) {
-			home_swiping = false;
-			return;
-		}
 		home_swiping = true;
 		return;
 	}

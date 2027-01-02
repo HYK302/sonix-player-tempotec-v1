@@ -110,7 +110,6 @@ void switch_screen(lv_obj_t *target) {
 	}
 }
 
-void geniusui_start(const char *seed_path) { (void)seed_path; }
 void playlistpage_add_track(const char *track_path) { (void)track_path; }
 void gui_notify_no_card(void) {}
 void gui_notify_popup(const char *text) { (void)text; }

@@ -8,17 +8,17 @@
 // The click wheel, out of the keys on the side.
 //
 // One row of the page on show is the chosen one and is drawn with the iPod's
-// blue bar. The volume keys move the choice, Play presses it, and Play held
+// blue bar. Previous and next move the choice, Play presses it, and Play held
 // goes back. It works on whatever page or card is on top without the page
 // knowing: what can be chosen is whatever there takes a tap.
 //
-// A page that is not a list keeps the keys for the volume, and every call then
-// answers false for the caller to carry on with: the player, a game, a book,
-// the screensaver.
+// A page that is exempt keeps the keys for skipping, and every call then answers
+// false for the caller to carry on with: the player, a game, a book, the
+// screensaver.
 
 // The iPod's blue, top to bottom, and the state a chosen object carries.
-#define WHEEL_BLUE_TOP 0x729bc9
-#define WHEEL_BLUE_FOOT 0x4b6bac
+#define WHEEL_BLUE_TOP 0x14a5cd
+#define WHEEL_BLUE_FOOT 0x1a64a8
 #define WHEEL_CHOSEN LV_STATE_USER_1
 
 void wheel_init(void);
@@ -40,6 +40,10 @@ void wheel_page_shown(lv_obj_t *screen, bool forward);
 
 // What lay over the page has gone without the page being told.
 void wheel_refresh(void);
+
+// The page just opened begins on `obj` and not on its first row. `obj` has to
+// outlive the page's coming up.
+void wheel_start_at(lv_obj_t *screen, lv_obj_t *obj);
 
 // The object chosen now, or NULL.
 lv_obj_t *wheel_chosen(void);

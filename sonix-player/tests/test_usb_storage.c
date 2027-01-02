@@ -75,14 +75,12 @@ void sonixlink_set_db_path(const char *path) { assert(path && path[0]); opens++;
 void sonixlink_set_card_root(const char *path) { assert(path && path[0]); opens++; }
 void library_close(void) { closes++; }
 void audiobookdb_close(void) { closes++; }
-void geniusdb_close(void) { closes++; }
 void radio_store_close(void) { closes++; }
 void logging_suspend_for_usb(void) { closes++; }
 void btlog_card_release(void) { closes++; }
 void cover_set_cache_dir(const char *path) { if (path) opens++; else closes++; }
 bool library_open(const char *path) { (void)path; opens++; return true; }
 bool audiobookdb_open(const char *path) { (void)path; opens++; return true; }
-bool geniusdb_open(const char *path) { (void)path; opens++; return true; }
 bool radio_store_open(const char *path) { (void)path; opens++; return true; }
 void logging_resume_after_usb(void) { opens++; }
 void btlog_card_attach(const char *path) { (void)path; opens++; }
@@ -134,7 +132,7 @@ int main(void) {
 	reset();
 	assert(!storage_export());
 	assert(!storage_active && export_mode == EXPORT_NONE && export_claim_fd == -1);
-	assert(stop_calls == 1 && closes == 11 && opens == 11 && mount_calls == 0);
+	assert(stop_calls == 1 && closes == 10 && opens == 10 && mount_calls == 0);
 	assert(begin_calls == end_calls);
 	expect(fake_lun, "\n");
 
@@ -142,7 +140,7 @@ int main(void) {
 	// reopen rather than exporting an unclaimed or still-open device.
 	reset(); claim_unmounts = true;
 	assert(!storage_export());
-	assert(!storage_active && mount_calls == 1 && opens == 11);
+	assert(!storage_active && mount_calls == 1 && opens == 10);
 	expect(fake_lun, "\n");
 
 	// ADB requested while unmounting wins before the LUN write.
@@ -159,7 +157,7 @@ int main(void) {
 	assert(mount_calls == 0 && opens == 0);
 	fail_lun_write = false;
 	assert(storage_restore());
-	assert(!storage_active && export_claim_fd == -1 && mount_calls == 1 && opens == 11);
+	assert(!storage_active && export_claim_fd == -1 && mount_calls == 1 && opens == 10);
 	expect(fake_lun, "\n");
 
 	// A successful export holds the claim until the verified LUN removal.
@@ -172,7 +170,7 @@ int main(void) {
 	assert(storage_active && export_claim_fd >= 0 && mount_calls == 0);
 	fail_lun_write = false;
 	assert(storage_restore());
-	assert(!storage_active && export_claim_fd == -1 && mount_calls == 1 && opens == 11);
+	assert(!storage_active && export_claim_fd == -1 && mount_calls == 1 && opens == 10);
 	assert(begin_calls == end_calls);
 	expect(fake_lun, "\n");
 

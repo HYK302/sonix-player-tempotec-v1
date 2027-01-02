@@ -1172,17 +1172,6 @@ qobuzgenre-ui: $(BUILD)/test_qobuzgenregrid
 $(BUILD)/test_qobuzgenregrid: $(QOBUZGENRE_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
-# Stock edge presses must not scroll the page beneath the sheet.
-.PHONY: edge-lock
-edge-lock: $(BUILD)/test_edge_lock
-	$(BUILD)/test_edge_lock
-
-$(BUILD)/test_edge_lock: test_edge_lock.c $(ROOT)/src/gui/shell/edge_lock.h $(UI_LVGL_OBJ)
-	@mkdir -p $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -I$(ROOT)/lvgl \
-		-DLV_CONF_PATH='"$(abspath ui/lv_conf.h)"' -o $@ test_edge_lock.c \
-		$(UI_LVGL_OBJ) $(LDFLAGS) $(LDLIBS)
-
 # Swipe-up-to-home gesture and its on/off toggle in switcher.c / gestures.c.
 .PHONY: home-swipe
 home-swipe: $(BUILD)/test_home_swipe
@@ -1212,21 +1201,6 @@ $(BUILD)/test_switcher_scroll: test_switcher_scroll.c $(ROOT)/src/gui/shell/swit
 		-DLV_CONF_PATH='"$(abspath ui/lv_conf.h)"' -o $@ test_switcher_scroll.c \
 		$(ROOT)/src/gui/shell/switcher.c $(ROOT)/src/gui/shell/gestures.c \
 		$(ROOT)/src/system/core/config.c $(UI_LVGL_OBJ) $(LDFLAGS) $(LDLIBS)
-
-# Control Centre layout migration: the production parser and saved lists,
-# without constructing the unrelated radio/streaming services.
-.PHONY: quickpanel-layout
-quickpanel-layout: $(BUILD)/test_quickpanel_layout
-	$(BUILD)/test_quickpanel_layout
-
-$(BUILD)/test_quickpanel_layout: test_quickpanel_layout.c $(ROOT)/src/gui/shell/quickpanel.c \
-                                $(ROOT)/src/gui/shell/quickpanel.h $(ROOT)/src/gui/shell/edge_lock.h \
-                                $(ROOT)/src/system/core/config.c $(UI_LVGL_OBJ)
-	@mkdir -p $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -I$(ROOT)/lvgl \
-		-DLV_CONF_PATH='"$(abspath ui/lv_conf.h)"' -o $@ test_quickpanel_layout.c \
-		$(ROOT)/src/system/core/config.c $(ROOT)/src/system/addons/addons.c $(ROOT)/tests/ui/glassbg_stub.c \
-		$(UI_LVGL_OBJ) $(LDFLAGS) $(LDLIBS)
 
 # The Bluetooth receiver's session on real LVGL screens: it parks behind the
 # equaliser pages the control centre opens, comes back with them, and ends the
@@ -1279,7 +1253,8 @@ TIDALPLADD_SRC = $(ROOT)/tests/ui/test_tidal_playlist_add.c $(ROOT)/src/gui/libr
             $(ROOT)/src/gui/shell/popover.c $(ROOT)/src/gui/shell/scrolltext.c \
             $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/shell/icons.c \
             $(ROOT)/src/gui/board_profile.c $(ROOT)/src/system/input/kblayout.c \
-            $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c $(ROOT)/tests/ui/glassbg_stub.c
+            $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c $(ROOT)/tests/ui/glassbg_stub.c \
+            $(ROOT)/tests/ui/ipodpage_stub.c
 TIDALPLADD_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(TIDALPLADD_SRC)) \
             $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
 
@@ -1402,7 +1377,8 @@ PEQPAGE_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(PEQPAGE_SRC)) \
 # The Albums list toggled between its 2x2 grid and its original single-column
 # list on the V1 panel.
 ALBUMGRID_UI_SRC = $(ROOT)/tests/ui/test_albumgrid_ui.c $(ROOT)/src/gui/library/medialist.c \
-                   $(ROOT)/src/gui/library/albumgrid.c $(ROOT)/src/gui/shell/settingsrow.c \
+                   $(ROOT)/src/gui/library/listmarks.c $(ROOT)/src/gui/shell/wheel.c \
+                   $(ROOT)/tests/ui/ipodpage_stub.c $(ROOT)/src/gui/shell/settingsrow.c \
                    $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/board_profile.c \
                    $(ROOT)/src/system/core/config.c $(ROOT)/tests/ui/glassbg_stub.c
 ALBUMGRID_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(ALBUMGRID_UI_SRC)) \
@@ -1418,10 +1394,23 @@ $(BUILD)/ui/src/gui/library/medialist.o: UI_CFLAGS += -Wno-missing-field-initial
 $(BUILD)/test_albumgrid_ui: $(ALBUMGRID_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
-# The volume keys as the iPod's wheel, on the same lists.
+# The menu pulled down over Now Playing.
+PLAYERMENU_UI_SRC = $(ROOT)/tests/ui/test_playermenu.c $(ROOT)/src/gui/nowplaying/playermenu.c \
+                    $(ROOT)/tests/ui/ipodpage_stub.c
+PLAYERMENU_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(PLAYERMENU_UI_SRC)) \
+                    $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
+
+.PHONY: playermenu-ui
+playermenu-ui: $(BUILD)/test_playermenu
+	$(BUILD)/test_playermenu
+
+$(BUILD)/test_playermenu: $(PLAYERMENU_UI_OBJ)
+	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
+
+# The side keys as the iPod's wheel, on the same lists.
 WHEEL_UI_SRC = $(ROOT)/tests/ui/test_wheel.c $(ROOT)/src/gui/shell/wheel.c $(ROOT)/src/gui/library/medialist.c \
-               $(ROOT)/src/gui/library/albumgrid.c $(ROOT)/src/gui/shell/settingsrow.c \
-               $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/board_profile.c \
+               $(ROOT)/src/gui/library/listmarks.c $(ROOT)/tests/ui/ipodpage_stub.c \
+               $(ROOT)/src/gui/shell/settingsrow.c $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/board_profile.c \
                $(ROOT)/src/gui/shell/scrolltext.c \
                $(ROOT)/src/system/core/config.c $(ROOT)/tests/ui/glassbg_stub.c
 WHEEL_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(WHEEL_UI_SRC)) \
@@ -1799,7 +1788,7 @@ $(BUILD)/test_stockkeys_ui: $(ROOT)/build_gen/streamkeys_key.h $(STOCKKEYS_UI_OB
 .PHONY: ui
 ui: wifitransfer-ui batteryprofile-ui sdhealth-ui sdhealth-keys musictiles scrollgrip
 ui: $(BUILD)/test_ytmusic_pages $(BUILD)/test_sleeve_hold
-ui: $(BUILD)/test_browser_grid $(BUILD)/test_qobuzgenregrid $(BUILD)/test_main_menu $(BUILD)/test_screensaver $(BUILD)/test_tools_pages $(BUILD)/test_wifi_pages $(BUILD)/test_chargescreen $(BUILD)/test_power_display $(BUILD)/test_touch_wake $(BUILD)/test_lyricsearch $(BUILD)/test_games $(BUILD)/test_peq_profiles $(BUILD)/test_quickpanel_layout $(BUILD)/test_bootlogo $(BUILD)/test_btreceiversession $(BUILD)/test_home_swipe $(BUILD)/test_switcher_scroll $(BUILD)/test_corners $(BUILD)/test_playbutton $(BUILD)/test_musicsettings_rows $(BUILD)/test_albumgrid_ui $(BUILD)/test_stats $(BUILD)/test_volume_overlay $(BUILD)/test_playerdeck $(BUILD)/test_vinylayout $(BUILD)/test_stickerlayout $(BUILD)/test_waveform_overlay $(BUILD)/test_hiresbadge_ui $(BUILD)/test_statusbar_ui $(BUILD)/test_stockkeys_ui $(BUILD)/test_tidal_pages $(BUILD)/test_tidal_playlist_add $(BUILD)/test_soundcloud_pages $(BUILD)/test_qobuz_pages $(BUILD)/test_jellyfin_pages $(BUILD)/test_fwupdate $(BUILD)/test_ota_auto $(BUILD)/test_system_devmode $(BUILD)/test_liquidglass $(BUILD)/test_coverflow $(BUILD)/test_search_page
+ui: $(BUILD)/test_browser_grid $(BUILD)/test_qobuzgenregrid $(BUILD)/test_main_menu $(BUILD)/test_screensaver $(BUILD)/test_tools_pages $(BUILD)/test_wifi_pages $(BUILD)/test_chargescreen $(BUILD)/test_power_display $(BUILD)/test_touch_wake $(BUILD)/test_lyricsearch $(BUILD)/test_games $(BUILD)/test_peq_profiles $(BUILD)/test_bootlogo $(BUILD)/test_btreceiversession $(BUILD)/test_home_swipe $(BUILD)/test_switcher_scroll $(BUILD)/test_corners $(BUILD)/test_playbutton $(BUILD)/test_musicsettings_rows $(BUILD)/test_albumgrid_ui $(BUILD)/test_wheel $(BUILD)/test_playermenu $(BUILD)/test_stats $(BUILD)/test_volume_overlay $(BUILD)/test_playerdeck $(BUILD)/test_vinylayout $(BUILD)/test_stickerlayout $(BUILD)/test_waveform_overlay $(BUILD)/test_hiresbadge_ui $(BUILD)/test_statusbar_ui $(BUILD)/test_stockkeys_ui $(BUILD)/test_tidal_pages $(BUILD)/test_tidal_playlist_add $(BUILD)/test_soundcloud_pages $(BUILD)/test_qobuz_pages $(BUILD)/test_jellyfin_pages $(BUILD)/test_fwupdate $(BUILD)/test_ota_auto $(BUILD)/test_system_devmode $(BUILD)/test_liquidglass $(BUILD)/test_coverflow $(BUILD)/test_search_page
 	$(BUILD)/test_sleeve_hold ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_qobuzgenregrid
 	$(BUILD)/test_main_menu ../../sonix-packer/assets/V1/usr/resource/sonix/language
@@ -1815,7 +1804,6 @@ ui: $(BUILD)/test_browser_grid $(BUILD)/test_qobuzgenregrid $(BUILD)/test_main_m
 	$(BUILD)/test_search_page ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_games ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_peq_profiles ../../sonix-packer/assets/V1/usr/resource/sonix/language
-	$(BUILD)/test_quickpanel_layout
 	$(BUILD)/test_bootlogo
 	$(BUILD)/test_btreceiversession
 	$(BUILD)/test_home_swipe
@@ -1827,6 +1815,8 @@ ui: $(BUILD)/test_browser_grid $(BUILD)/test_qobuzgenregrid $(BUILD)/test_main_m
 	$(BUILD)/test_musicsettings_rows ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_browser_grid
 	$(BUILD)/test_albumgrid_ui
+	$(BUILD)/test_wheel
+	$(BUILD)/test_playermenu
 	$(BUILD)/test_stats ../../sonix-packer/assets/V1/usr/resource/sonix/language
 	$(BUILD)/test_musictiles
 	$(BUILD)/test_volume_overlay
@@ -1960,36 +1950,6 @@ $(BUILD)/ui/lvgl/%.o: $(ROOT)/lvgl/%.c ui/lv_conf.h $(ROOT)/lv_conf.h
 	$(CC) $(UI_CPPFLAGS) $(filter-out -Werror,$(UI_CFLAGS)) -c $< -o $@
 
 -include $(sort $(QOBUZGENRE_UI_OBJ:.o=.d) $(PEQPAGE_OBJ:.o=.d) $(UI_OBJ:.o=.d) $(SAVER_OBJ:.o=.d) $(CHARGE_OBJ:.o=.d) $(WIFIPAGE_OBJ:.o=.d) $(LYRICSEARCH_OBJ:.o=.d) $(SEARCHPAGE_OBJ:.o=.d) $(GAMES_OBJ:.o=.d) $(CORNERS_OBJ:.o=.d) $(GLASS_UI_OBJ:.o=.d) $(COVERFLOW_UI_OBJ:.o=.d) $(STATS_UI_OBJ:.o=.d) $(PLAYBUTTON_OBJ:.o=.d) $(MUSICROWS_OBJ:.o=.d) $(VOLUMEOVERLAY_OBJ:.o=.d) $(PLAYERDECK_OBJ:.o=.d) $(VINYLLAYOUT_OBJ:.o=.d) $(STICKERLAYOUT_OBJ:.o=.d) $(WAVEOVERLAY_OBJ:.o=.d) $(HIRESBADGE_UI_OBJ:.o=.d) $(STOCKKEYS_UI_OBJ:.o=.d) $(TIDALPAGE_OBJ:.o=.d) $(DEVOPTIONS_OBJ:.o=.d))
-
-# Smart Mix track-count limits and traversal, with a memory-only graph fixture.
-GENIUS_SRC = test_genius.c $(ROOT)/src/system/library/genius.c
-.PHONY: genius
-genius: $(BUILD)/test_genius
-	$(BUILD)/test_genius
-
-$(BUILD)/test_genius: $(GENIUS_SRC) $(ROOT)/src/system/library/genius.h $(ROOT)/src/system/library/geniusdb.h
-	@mkdir -p $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(GENIUS_SRC) $(LDFLAGS) $(LDLIBS)
-
-# The whole Smart Mix path against synthetic 25k and 50k libraries: the real
-# builder writes a staging genius.db, the real reader decodes it, and the real
-# walker builds a mix from it. The index is the only stub.
-GENIUSLARGE_SRC = test_geniuslarge.c \
-                  $(ROOT)/src/system/library/geniusbuild.c \
-                  $(ROOT)/src/system/library/geniusdb.c \
-                  $(ROOT)/src/system/library/genius.c \
-                  $(ROOT)/src/system/core/sha256.c
-.PHONY: geniuslarge
-geniuslarge: $(BUILD)/test_geniuslarge
-	$(BUILD)/test_geniuslarge
-
-$(BUILD)/test_geniuslarge: $(GENIUSLARGE_SRC) $(BUILD)/sqlite3_impl.o \
-                           $(ROOT)/src/system/library/geniusbuild.h \
-                           $(ROOT)/src/system/library/geniusdb.h \
-                           $(ROOT)/src/system/library/genius.h \
-                           $(ROOT)/src/system/library/library.h
-	@mkdir -p $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(GENIUSLARGE_SRC) $(BUILD)/sqlite3_impl.o $(LDFLAGS) $(LDLIBS)
 
 # Wi-Fi update descriptions: remove GitHub's HTML banner before the notes cap,
 # retain Markdown, decode JSON/entities, and keep truncated UTF-8 valid.

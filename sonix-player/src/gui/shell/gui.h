@@ -123,11 +123,14 @@ typedef enum {
 	GUI_KEY_BACK,
 	GUI_KEY_HOME,
 	GUI_KEY_PLAYER,
-	// The keys on the case with the screen on, where they are the iPod's wheel
-	// and its button: see wheel.h. On a page that is not a list they come down to
-	// the volume and to play/pause after all.
+	// Previous, next and play on the case with the screen on, where they are the
+	// iPod's wheel and its button: see wheel.h. A press of previous or next comes
+	// as it goes down, and the second pair as it is let go without having been
+	// held: where nothing took the first for the wheel, that is the skip.
 	GUI_KEY_WHEEL_UP,
 	GUI_KEY_WHEEL_DOWN,
+	GUI_KEY_WHEEL_UP_DONE,
+	GUI_KEY_WHEEL_DOWN_DONE,
 	GUI_KEY_SELECT,
 } gui_key_t;
 

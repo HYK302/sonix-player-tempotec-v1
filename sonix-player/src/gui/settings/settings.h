@@ -16,7 +16,7 @@ void settings_apply_screen_off(void);
 
 // Two of its pages, for a menu that leads to them itself.
 lv_obj_t *settings_screen_page(void); // the panel: brightness, screen off, screensaver
-lv_obj_t *settings_other_page(void);  // the keys, the keyboard, the control centre
+lv_obj_t *settings_other_page(void);  // the keys and the keyboard
 
 // Shows or hides the developer options entry according to whether developer
 // mode is enabled. The page is built once at startup, so it has to be told

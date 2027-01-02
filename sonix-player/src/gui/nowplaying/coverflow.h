@@ -54,7 +54,6 @@ void coverflow_drag_update(int dy);
 void coverflow_drag_end(void);
 
 // Puts the pull on a target of the main menu: up from the bottom of the screen.
-// With the stock gestures chosen it refuses, and comes from the top bar instead.
 void coverflow_attach_edge(lv_obj_t *target, gui_config_t *cfg);
 
 // True while that pull is followed and for one tick afterwards: the target it

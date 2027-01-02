@@ -45,7 +45,6 @@
 #include "src/gui/shell/gui.h"
 #include "src/system/audio/audio.h"
 #include "src/system/playback/device_state.h"
-#include "src/system/library/geniusdb.h"
 
 
 // The ADB init script (S440adb) builds its own gadget under this directory
@@ -1095,8 +1094,6 @@ static bool resume_card(bool host_changed_card) {
 		sonixlink_set_db_path(db_path);
 		snprintf(db_path, sizeof(db_path), "%s/.local/audiobooks.db", sd_mount);
 		audiobookdb_open(db_path);
-		snprintf(db_path, sizeof(db_path), "%s/.local/genius.db", sd_mount);
-		geniusdb_open(db_path);
 		snprintf(db_path, sizeof(db_path), "%s/.local/thumbs", sd_mount);
 		sonixlink_set_thumbs_path(db_path);
 		sonixlink_set_card_root(sd_mount);
@@ -1135,7 +1132,6 @@ static bool storage_export(void) {
 	sonixlink_set_thumbs_path(NULL);
 	library_close();
 	audiobookdb_close();
-	geniusdb_close();
 	logging_suspend_for_usb();
 	btlog_card_release();
 	cover_set_cache_dir(NULL);

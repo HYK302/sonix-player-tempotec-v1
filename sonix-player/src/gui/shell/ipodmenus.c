@@ -20,7 +20,6 @@
 #include "src/gui/library/audiobooks.h"
 #include "src/gui/library/browser.h"
 #include "src/gui/library/cardmedia.h"
-#include "src/gui/library/geniusui.h"
 #include "src/gui/library/libraryscan.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/library/music.h"
@@ -40,9 +39,11 @@
 #include "src/gui/settings/settings.h"
 #include "src/gui/settings/systempage.h"
 #include "src/gui/settings/timeset.h"
+#include "src/gui/shell/confirm.h"
 #include "src/gui/shell/ipodmenu.h"
 #include "src/gui/shell/morepage.h"
 #include "src/gui/shell/switcher.h"
+#include "src/gui/shell/topbar.h"
 #include "src/gui/tagmanager/tagmanager.h"
 #include "src/gui/tapedeck/tapedeck.h"
 #include "src/gui/time/timepage.h"
@@ -50,7 +51,9 @@
 #include "src/gui/weather/weatherpage.h"
 #include "src/gui/wireless/wireless.h"
 #include "src/system/addons/addons.h"
+#include "src/system/audio/alsa-controls.h"
 #include "src/system/audio/replaygain.h"
+#include "src/system/bluetooth/bluetooth.h"
 #include "src/system/core/lang.h"
 #include "src/system/library/library.h"
 #include "src/system/playback/device_state.h"
@@ -61,6 +64,7 @@
 #define LEGAL_MAX (100 * 1024)
 
 static lv_obj_t *videos_screen, *videosettings_screen, *games_screen, *playback_menu_screen, *general_screen;
+static ipodmenu_t *playback_menu;
 
 // A page whose module is switched off was never built.
 static bool module_on(const char *id) {
@@ -81,27 +85,6 @@ static void open_list(const char *title, library_list_t kind, library_filter_t f
 
 static void open_coverflow(void) { coverflow_show(); }
 
-static void seed_picked(const char *path, void *user) {
-	(void)user;
-	geniusui_start(path);
-}
-
-// From the song that is on, as the original's button did; without one, from
-// whichever is picked.
-static void open_genius(void) {
-	if (!geniusui_available()) {
-		gui_notify_popup_long("genius_no_data");
-		return;
-	}
-	device_state_t state;
-	device_state_get(&state);
-	if (!state.live && state.current_file[0]) {
-		geniusui_start(state.current_file);
-	} else {
-		medialist_open_seed(tr("smartmix_pick_seed"), seed_picked, NULL);
-	}
-}
-
 static void open_artists(void) { open_list("artists", LIBRARY_LIST_ARTISTS, LIBRARY_FILTER_NONE); }
 static void open_albums(void) { open_list("albums", LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE); }
 static void open_compilations(void) { open_list("compilations", LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_COMPILATION); }
@@ -115,7 +98,6 @@ static void open_album_artists(void) {
 
 static const ipodmenu_item_t MUSIC[] = {
 	{.label = "cover_flow", .action = open_coverflow},
-	{.label = "genius", .action = open_genius},
 	{.label = "playlists", .action = playlistpage_open},
 	{.label = "artists", .action = open_artists},
 	{.label = "albums", .action = open_albums},
@@ -314,6 +296,27 @@ static void next_gapless(void) { musicsettings_set_gapless_enabled(!musicsetting
 static const char *gain_value(void) { return on_off(musicsettings_high_gain()); }
 static void next_gain(void) { musicsettings_set_high_gain(!musicsettings_high_gain()); }
 
+// Full level out of the 3.5 mm socket for an amplifier, so it is asked first.
+static const char *lineout_value(void) { return on_off(lineout_is_active()); }
+static void lineout_put(bool on) {
+	lineout_set(on);
+	topbar_refresh_volume(get_volume_percent());
+	ipodmenu_refresh(playback_menu);
+}
+static void lineout_confirmed(void *unused) {
+	(void)unused;
+	lineout_put(true);
+}
+static void next_lineout(void) {
+	if (lineout_is_active()) {
+		lineout_put(false);
+	} else if (bluetooth_audio_active()) {
+		gui_notify_popup("line_out_needs_the_jack");
+	} else {
+		confirm_show("line_out", tr("line_out_warning"), "line_out_activate", lineout_confirmed, NULL);
+	}
+}
+
 static bool has_peq(void) { return addons_enabled("peq"); }
 static bool has_mseb(void) { return addons_enabled("mseb"); }
 static bool has_soundfield(void) { return addons_enabled("soundfield"); }
@@ -333,6 +336,7 @@ static const ipodmenu_item_t PLAYBACK[] = {
 	{.label = "musicsettings_crossfeed", .page_of = musicsettings_crossfeed_screen, .shown = has_crossfeed},
 	{.label = "musicsettings_channel_balance", .page_of = musicsettings_balance_screen, .shown = has_balance},
 	{.label = "musicsettings_high_gain", .action = next_gain, .value = gain_value},
+	{.label = "line_out", .action = next_lineout, .value = lineout_value},
 	{.label = "musicsettings_filters", .page_of = musicsettings_filter_screen},
 	{.label = "musicsettings_playback_options", .page_of = musicsettings_playback_screen},
 	{.label = "music_settings_all", .page = &musicsettings_screen},
@@ -375,6 +379,8 @@ void ipodmenus_init(gui_config_t *cfg) {
 	videos_screen = menu_page("videos", ITEMS(VIDEOS));
 	videosettings_screen = menu_page("settings", ITEMS(VIDEO_SETTINGS));
 	games_screen = menu_page("games", ITEMS(GAMES));
-	playback_menu_screen = menu_page("playback", ITEMS(PLAYBACK));
+	playback_menu_screen = lv_obj_create(NULL);
+	playback_menu = ipodmenu_build(playback_menu_screen, "playback");
+	ipodmenu_add_items(playback_menu, ITEMS(PLAYBACK));
 	general_screen = menu_page("general", ITEMS(GENERAL));
 }

@@ -54,12 +54,7 @@ lv_obj_t *libraryscan_screen;
 static lv_obj_t *count_label;
 static lv_obj_t *status_label;
 static lv_obj_t *progress_label;
-// The Smart Mix graph runs as its own phases after the music scan. Its line,
-// its completed/total percentage, and its time-to-finish are separate from
-// progress_label, which names the music file currently being read.
-static lv_obj_t *phase_label;
-static lv_obj_t *genius_progress_label;
-static lv_obj_t *eta_label;
+static lv_obj_t *phase_label; // the filing that follows the reading
 static lv_obj_t *background_button;
 static lv_obj_t *ok_button;
 static lv_obj_t *cancel_button;
@@ -79,25 +74,14 @@ static void scan_fit_note(void);
 static void scan_refit(void) {
 	lv_obj_set_hidden(progress_label, lv_label_get_text(progress_label)[0] == '\0');
 	lv_obj_set_hidden(phase_label, lv_label_get_text(phase_label)[0] == '\0');
-	lv_obj_set_hidden(genius_progress_label, lv_label_get_text(genius_progress_label)[0] == '\0');
-	lv_obj_set_hidden(eta_label, lv_label_get_text(eta_label)[0] == '\0');
 	scan_fit_note();
 }
 
 static void show_finished(int found) {
-	// The graph's own verdict is independent of the track count: a scan that
-	// changed no music still rebuilds or reuses the graph, and this line says
-	// which of those it ended on.
-	library_scan_progress_t progress;
-	library_scan_progress(&progress);
 	lv_label_set_text_fmt(count_label, "%d", found);
 	lv_label_set_text(status_label, found == 1 ? tr("libraryscan_track_found") : tr("libraryscan_tracks_found"));
 	lv_label_set_text(progress_label, "");
-	lv_label_set_text(phase_label,
-					  progress.genius_failed ? tr("libraryscan_smartmix_failed") :
-					  progress.genius_published ? tr("libraryscan_smartmix_ready") : "");
-	lv_label_set_text(genius_progress_label, "");
-	lv_label_set_text(eta_label, "");
+	lv_label_set_text(phase_label, "");
 
 	lv_obj_set_hidden(cancel_button, true);
 	lv_obj_set_hidden(ok_button, false);
@@ -112,38 +96,10 @@ static void poll_cb(lv_timer_t *timer) {
 	lv_label_set_text(status_label, found == 1 ? tr("libraryscan_track_found") : tr("libraryscan_tracks_found"));
 
 	if (library_scan_running()) {
-		// The graph phases have their own line and percentage, distinct from
-		// the name of the music file the reading phase is on.
 		library_scan_progress_t progress;
 		library_scan_progress(&progress);
-		bool building = progress.phase == LIBRARY_PHASE_GENIUS_BUILDING;
-		bool publishing = progress.phase == LIBRARY_PHASE_GENIUS_PUBLISHING;
 		lv_label_set_text(phase_label,
-						  progress.phase == LIBRARY_PHASE_GENIUS_CHECKING ? tr("libraryscan_smartmix_checking") :
-						  building ? tr("libraryscan_smartmix_indexing") :
-						  publishing ? tr("libraryscan_smartmix_publishing") :
 						  progress.phase == LIBRARY_PHASE_REORGANIZING ? tr("libraryscan_reorganizing") : "");
-		lv_label_set_text(genius_progress_label, "");
-		lv_label_set_text(eta_label, "");
-		if ((building || publishing) && progress.total > 0) {
-			int percent = (int)((int64_t)progress.completed * 100 / progress.total);
-			// A full count before the rename means the build is done but the
-			// graph is not yet published; hold one short of 100 until it is.
-			if (!progress.genius_published && percent >= 100) {
-				percent = 99;
-			}
-			lv_label_set_text_fmt(genius_progress_label, tr("libraryscan_smartmix_progress"), progress.completed,
-								  progress.total, percent);
-			// Only uniform ranking work contributes to this estimate. Looking
-			// for unchanged tracks, reading tags and syncing are separate phases.
-			if (building && progress.completed > 0 && progress.completed < progress.total &&
-				progress.elapsed_ms >= 1000) {
-				uint64_t seconds =
-					(uint64_t)progress.elapsed_ms * (progress.total - progress.completed) / progress.completed / 1000;
-				lv_label_set_text_fmt(eta_label, tr("libraryscan_smartmix_eta"), (unsigned)(seconds / 60),
-									  (unsigned)(seconds % 60));
-			}
-		}
 
 		char path[512];
 		library_scan_current_file(path, sizeof(path));
@@ -160,8 +116,6 @@ static void poll_cb(lv_timer_t *timer) {
 				lv_label_set_text(progress_label, shown_file);
 			}
 		} else {
-			// No music file is being read during a graph phase; the graph's own
-			// line above carries the status instead.
 			lv_label_set_text(progress_label, "");
 		}
 
@@ -222,8 +176,6 @@ void libraryscan_begin(void) {
 		lv_label_set_text(status_label, tr("no_card_to_scan"));
 		lv_label_set_text(progress_label, "");
 		lv_label_set_text(phase_label, "");
-		lv_label_set_text(genius_progress_label, "");
-		lv_label_set_text(eta_label, "");
 		lv_obj_set_hidden(cancel_button, true);
 		lv_obj_set_hidden(ok_button, false);
 		lv_obj_set_hidden(background_button, true);
@@ -682,7 +634,7 @@ static lv_obj_t *make_button(lv_obj_t *parent, const char *text, lv_color_t colo
 
 static void scan_fit_note(void) {
 	if (!scan_container || !scan_note || !count_label || !status_label || !progress_label ||
-		!phase_label || !genius_progress_label || !eta_label) {
+		!phase_label) {
 		return;
 	}
 
@@ -698,10 +650,6 @@ static void scan_fit_note(void) {
 		lv_obj_set_style_text_line_space(progress_label, 0, 0);
 		lv_obj_set_height(phase_label, lv_font_get_line_height(&font_ui_22));
 		lv_obj_set_style_text_line_space(phase_label, 0, 0);
-		lv_obj_set_height(genius_progress_label, lv_font_get_line_height(&font_ui_18));
-		lv_obj_set_style_text_line_space(genius_progress_label, 0, 0);
-		lv_obj_set_height(eta_label, lv_font_get_line_height(&font_ui_18));
-		lv_obj_set_style_text_line_space(eta_label, 0, 0);
 	}
 
 	// Hidden objects take no part in flex layout. scan_refit() has already
@@ -722,8 +670,6 @@ static void scan_fit_note(void) {
 	MEASURE_ROW(status_label);
 	MEASURE_ROW(progress_label);
 	MEASURE_ROW(phase_label);
-	MEASURE_ROW(genius_progress_label);
-	MEASURE_ROW(eta_label);
 #undef MEASURE_ROW
 
 	// Gaps between the note and the first text row, and between each pair of
@@ -778,15 +724,6 @@ static void update_note_cb(void *user) {
 		break;
 
 	case LIBRARY_UPDATE_ADDING:
-		break;
-
-	case LIBRARY_UPDATE_GENIUS:
-		// The graph phase starts after the music scan has finished, by which
-		// point the poll timer may have been paused; run it again so the
-		// phase line and percentage come up even off the normal scan path.
-		checking = true;
-		topbar_set_library_check(TOPBAR_LIBRARY_CHECKING);
-		lv_timer_resume(poll_timer);
 		break;
 
 	case LIBRARY_UPDATE_FINISHED:
@@ -944,7 +881,6 @@ void libraryscan_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_font(progress_label, &font_ui_16, 0);
 	lv_obj_set_style_text_align(progress_label, LV_TEXT_ALIGN_CENTER, 0);
 
-	// The Smart Mix graph's own status, one line per active phase.
 	phase_label = lv_label_create(container);
 	lv_label_set_text(phase_label, "");
 	lv_obj_set_width(phase_label, lv_pct(100));
@@ -953,33 +889,13 @@ void libraryscan_init(gui_config_t *cfg) {
 	lv_obj_add_style(phase_label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(phase_label, &font_ui_22, 0);
 
-	// Its completed/total count and percentage while it ranks the library.
-	genius_progress_label = lv_label_create(container);
-	lv_label_set_text(genius_progress_label, "");
-	lv_obj_set_width(genius_progress_label, lv_pct(100));
-	lv_label_set_long_mode(genius_progress_label, LV_LABEL_LONG_DOT);
-	lv_obj_set_style_text_align(genius_progress_label, LV_TEXT_ALIGN_CENTER, 0);
-	lv_obj_add_style(genius_progress_label, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(genius_progress_label, &font_ui_18, 0);
-
-	// And how long the ranking work has left, when it can be estimated.
-	eta_label = lv_label_create(container);
-	lv_label_set_text(eta_label, "");
-	lv_obj_set_width(eta_label, lv_pct(100));
-	lv_label_set_long_mode(eta_label, LV_LABEL_LONG_DOT);
-	lv_obj_set_style_text_align(eta_label, LV_TEXT_ALIGN_CENTER, 0);
-	lv_obj_add_style(eta_label, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(eta_label, &font_ui_18, 0);
-
 	// All labels are created before the first fit; scan_fit_note() pins any
 	// single-line rows to one line height so that LV_LABEL_LONG_DOT can bring
 	// the ellipsis in instead of wrapping, then sizes the note art to whatever
 	// room is left. It is re-run on every poll so that phase changes (which
-	// show and hide the Smart Mix rows) shrink or grow the note accordingly.
+	// show and hide the phase row) shrink or grow the note accordingly.
 	lv_obj_set_hidden(progress_label, true);
 	lv_obj_set_hidden(phase_label, true);
-	lv_obj_set_hidden(genius_progress_label, true);
-	lv_obj_set_hidden(eta_label, true);
 	scan_fit_note();
 
 	// Another face or another text size re-measures every line here, so the

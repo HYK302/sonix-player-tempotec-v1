@@ -272,9 +272,7 @@ void switch_screen(lv_obj_t *target) {
 		lv_screen_load(target);
 	}
 }
-bool medialist_album_view(void) { return true; }
 bool medialist_go_to_current(void) { return false; }
-bool medialist_quality_badges(void) { return false; }
 
 // Where a row's tap went: the artist page it opened, or the file it played.
 // The page's rows are ways in (issue #494), so what matters is that the same

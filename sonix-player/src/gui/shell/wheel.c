@@ -42,6 +42,7 @@ static lv_obj_t *painted;	  // what wears the bar: the object, or the row it is 
 static lv_obj_t *scroller;	  // what scrolls it, or NULL
 static int32_t chosen_x, chosen_y;
 static lv_timer_t *settle_timer;
+static lv_obj_t *start_root, *start_obj; // where a page asked to begin
 static lv_style_t style_bar, style_ink, style_glyph;
 
 // ---------------------------------------------------------------------------
@@ -408,6 +409,17 @@ static bool settle(bool restore, bool *fresh) {
 		return false;
 	}
 	lv_obj_update_layout(root);
+	if (root == start_root) {
+		lv_obj_t *obj = start_obj;
+		start_root = start_obj = NULL;
+		if (!lv_obj_is_hidden(obj) && takes_tap(obj)) {
+			if (root != chosen_root) {
+				remember();
+			}
+			choose(root, obj, scroller_of(obj, root));
+			return true;
+		}
+	}
 	if (root == chosen_root) {
 		rebind();
 		if (chosen && in_sight(chosen)) {
@@ -447,6 +459,9 @@ void wheel_page_shown(lv_obj_t *screen, bool forward) {
 		remember();
 	}
 	forget_choice();
+	if (screen != start_root) {
+		start_root = start_obj = NULL;
+	}
 	for (int i = 0; forward && i < place_count; i++) {
 		if (places[i].root == screen) {
 			memmove(&places[i], &places[i + 1], (size_t)(place_count - i - 1) * sizeof(places[0]));
@@ -458,6 +473,12 @@ void wheel_page_shown(lv_obj_t *screen, bool forward) {
 }
 
 void wheel_refresh(void) { settle_soon(); }
+
+void wheel_start_at(lv_obj_t *screen, lv_obj_t *obj) {
+	start_root = screen;
+	start_obj = obj;
+	settle_soon();
+}
 
 lv_obj_t *wheel_chosen(void) { return chosen; }
 
@@ -550,7 +571,7 @@ bool wheel_turn(bool down) {
 		if (text) {
 			scroll_within(text, down ? PAGE_SCROLL_PX : -PAGE_SCROLL_PX);
 		}
-		return text != NULL;
+		return root != NULL; // with nothing to move on it is still no skip
 	}
 	if (fresh) {
 		return true; // the first click shows where the choice is

@@ -1,7 +1,7 @@
 # Wi-Fi file transfer on the TempoTec V1
 
 1. Insert a microSD card and connect the V1 and your phone or computer to the same local Wi-Fi network.
-2. On the V1, open **Wireless → Transfer** and turn on **Wi-Fi transfer**. If you have the Transfer tile in Control Centre, it can open and start the session too.
+2. On the V1, open **Wireless → Transfer** and turn on **Wi-Fi transfer**.
 3. Scan the QR code with your phone's camera. On a computer, open the **`http://` address shown on the V1** and enter the eight-character code underneath it. If the V1 also shows `sonix-transfer.local`, that address works on clients with mDNS support; use the numeric address if the name doesn't resolve. The browser needs to accept a session cookie.
 4. In the browser, open or create the destination folder, such as `Music`. Drop FLAC files or album folders onto the page, or use **Upload files** / **Upload folder**. Folder uploads keep the paths of the files inside them. Each file is saved directly to microSD; wait for the success message before turning off transfer.
 5. Turn the switch off or leave the Transfer screen when done. Find the music in **Browse**; use **Settings → Music → Scan music library** if the new tracks do not show up in the indexed library. **Detect changes**, if enabled on an existing library, also checks the card when the session ends.

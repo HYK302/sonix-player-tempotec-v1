@@ -97,7 +97,6 @@
 #include "src/system/net/wifi.h"
 #include "src/system/net/wifitransfer.h"
 #include "src/system/streaming/networkmusic.h"
-#include "src/system/library/geniusdb.h"
 
 
 static volatile sig_atomic_t running = 1;
@@ -2553,9 +2552,6 @@ int main(int argc, char **argv) {
 		// The audiobook index lives beside it, in its own file.
 		snprintf(db_path, sizeof(db_path), "%s/.local/audiobooks.db", db_root);
 		audiobookdb_open(db_path);
-		// The Smart Mix similarity graph, in its own file beside the index.
-		snprintf(db_path, sizeof(db_path), "%s/.local/genius.db", db_root);
-		geniusdb_open(db_path);
 
 		// And the radio's own: the starred stations and the last few played.
 		radio_store_open(db_root);

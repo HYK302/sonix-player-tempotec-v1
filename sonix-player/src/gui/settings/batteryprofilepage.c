@@ -162,7 +162,7 @@ static void set_load(lv_obj_t *label, load_t value) {
 	}
 	char text[256];
 	snprintf(text, sizeof(text), "%s%s%s · %s · %d%%\n%s: %s · %s: %s\n%s",
-			 output, value.lineout ? " / " : "", value.lineout ? tr("quickpanel_line_out") : "",
+			 output, value.lineout ? " / " : "", value.lineout ? tr("line_out") : "",
 			 tr(value.high_gain ? "musicsettings_high_gain" : "battery_profile_low_gain"), value.volume,
 			 tr("peq"), tr(value.peq ? "on" : "off"), tr("wi_fi"), tr(value.wifi != WIFI_STATE_OFF ? "on" : "off"),
 			 tr(value.playing ? "battery_profile_playing" : "battery_profile_idle"));

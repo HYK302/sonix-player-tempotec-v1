@@ -1,8 +1,6 @@
 #include "library.h"
 
 #include "src/system/library/audiobookdb.h"
-#include "src/system/library/geniusbuild.h"
-#include "src/system/library/geniusdb.h"
 #include "src/system/playback/playlist.h"
 #include "src/system/streaming/podcastdl.h"
 
@@ -1137,7 +1135,7 @@ static uint32_t now_ms(void) {
 	return (uint32_t)(now.tv_sec * 1000u) + (uint32_t)(now.tv_nsec / 1000000);
 }
 
-// Records one coherent scan/Smart Mix progress sample. A phase change bumps
+// Records one coherent progress sample. A phase change bumps
 // the serial the page uses to notice a boundary and restarts the elapsed time.
 static void scan_phase(library_scan_phase_t phase, int completed, int total) {
 	pthread_mutex_lock(&scan_progress_lock);
@@ -1578,76 +1576,6 @@ int library_track_count(void) {
 	int count = count_rows("SELECT COUNT(*) FROM MEDIA_TABLE");
 	pthread_mutex_unlock(&db_lock);
 	return count;
-}
-
-static int tags_cancelled(void *user) {
-	const atomic_bool *cancel = user;
-	return cancel && atomic_load(cancel);
-}
-
-bool library_read_tags(library_tags_cb cb, void *user, const atomic_bool *cancel, unsigned *revision) {
-	if (!cb || !revision) {
-		return false;
-	}
-	pthread_mutex_lock(&db_lock);
-	sqlite3_stmt *stmt = NULL;
-	bool ok = false;
-	if (!db || tags_cancelled((void *)cancel)) {
-		goto done;
-	}
-	*revision = generation[GEN_MEDIA];
-	sqlite3_progress_handler(db, 1024, tags_cancelled, (void *)cancel);
-	// No title collation, no browse grouping, no truncation, no private handle.
-	// A rowid walk avoids an unbounded SQL sort on a large preexisting index.
-	// octet_length reads SQLite's stored byte length without fetching a huge
-	// tag value. Deliver its length but no payload when over the builder bound,
-	// so it can report LIMIT before SQLite materializes the text on the heap.
-	if (sqlite3_prepare_v2(db,
-						   "SELECT CASE WHEN octet_length(path)<=?2 THEN path END,octet_length(path),"
-						   " CASE WHEN octet_length(artist)<=?2 THEN artist END,octet_length(artist),"
-						   " CASE WHEN octet_length(album)<=?2 THEN album END,octet_length(album),"
-						   " CASE WHEN octet_length(genre)<=?2 THEN genre END,octet_length(genre),"
-						   " typeof(year),CASE WHEN typeof(year)='integer' THEN year END FROM MEDIA_TABLE"
-						   " ORDER BY rowid LIMIT ?1",
-						   -1, &stmt, NULL) != SQLITE_OK ||
-		sqlite3_bind_int(stmt, 1, GENIUSBUILD_MAX_TRACKS + 1) != SQLITE_OK ||
-		sqlite3_bind_int(stmt, 2, GENIUSBUILD_MAX_FIELD_BYTES) != SQLITE_OK) {
-		goto done;
-	}
-	int rc;
-	while ((rc = sqlite3_step(stmt)) == SQLITE_ROW) {
-		if (tags_cancelled((void *)cancel)) {
-			goto done;
-		}
-		library_tags_t tags = {0};
-		const char **texts[] = {&tags.path, &tags.artist, &tags.album, &tags.genre};
-		size_t *lengths[] = {&tags.path_bytes, &tags.artist_bytes, &tags.album_bytes, &tags.genre_bytes};
-		for (int i = 0; i < 4; i++) {
-			const char *text = (const char *)sqlite3_column_text(stmt, i * 2);
-			*texts[i] = text ? text : "";
-			*lengths[i] = (size_t)sqlite3_column_int64(stmt, i * 2 + 1);
-			if (*lengths[i] <= GENIUSBUILD_MAX_FIELD_BYTES &&
-				((!text && *lengths[i]) || memchr(*texts[i], 0, *lengths[i]))) {
-				goto done;
-			}
-		}
-		const char *type = (const char *)sqlite3_column_text(stmt, 8);
-		if (!type || (strcmp(type, "null") && strcmp(type, "integer"))) {
-			goto done;
-		}
-		tags.year = sqlite3_column_int64(stmt, 9);
-		if (!cb(&tags, user)) {
-			goto done;
-		}
-	}
-	ok = rc == SQLITE_DONE;
-done:
-	sqlite3_finalize(stmt);
-	if (db) {
-		sqlite3_progress_handler(db, 0, NULL, NULL);
-	}
-	pthread_mutex_unlock(&db_lock);
-	return ok;
 }
 
 int library_list(library_list_t kind, char out[][256], int max) {
@@ -2093,6 +2021,26 @@ bool library_album_explicit(const char *album_value) {
 	}
 	pthread_mutex_unlock(&db_lock);
 	return explicit;
+}
+
+int library_album_track_count(const char *album_value) {
+	if (!album_value || !album_value[0]) {
+		return 0;
+	}
+
+	pthread_mutex_lock(&db_lock);
+	int count = 0;
+	sqlite3_stmt *stmt = NULL;
+	if (db && sqlite3_prepare_v2(db, "SELECT COUNT(*) FROM MEDIA_TABLE WHERE " ALBUM_VALUE_MATCH, -1, &stmt, NULL) ==
+				  SQLITE_OK) {
+		sqlite3_bind_text(stmt, 1, album_value, -1, SQLITE_TRANSIENT);
+		if (sqlite3_step(stmt) == SQLITE_ROW) {
+			count = sqlite3_column_int(stmt, 0);
+		}
+		sqlite3_finalize(stmt);
+	}
+	pthread_mutex_unlock(&db_lock);
+	return count;
 }
 
 bool library_album_same(const char *a, const char *b) {
@@ -6317,54 +6265,6 @@ static bool reorganize_run(void) {
 	return done;
 }
 
-// Maps the builder's phase onto the scan progress sample the scan page polls.
-static void genius_progress(geniusbuild_phase_t phase, int completed, int total, void *user) {
-	(void)user;
-	library_scan_phase_t next = phase == GENIUSBUILD_CHECKING ? LIBRARY_PHASE_GENIUS_CHECKING :
-		phase == GENIUSBUILD_RANKING ? LIBRARY_PHASE_GENIUS_BUILDING : LIBRARY_PHASE_GENIUS_PUBLISHING;
-	scan_phase(next, completed, total);
-	if (phase == GENIUSBUILD_PUBLISHED) {
-		pthread_mutex_lock(&scan_progress_lock);
-		scan_progress.genius_published = true;
-		pthread_mutex_unlock(&scan_progress_lock);
-	}
-}
-
-// Builds or refreshes the Smart Mix similarity graph beside the index. Runs on
-// the scan worker only, so it shares the worker's card lifecycle and its
-// suspend blocking. The index outcome is left untouched on failure.
-static void genius_build_run(void) {
-	// Ranking must progress while music plays: leave the idle policy a full
-	// scan uses but stay below the interface.
-	thread_set_background_level(true);
-	if (update_listener) {
-		update_listener(LIBRARY_UPDATE_GENIUS, 0, 0, 0);
-	}
-	char path[sizeof(db_file) + 16];
-	pthread_mutex_lock(&db_lock);
-	const char *slash = strrchr(db_file, '/');
-	int length = slash ? (int)(slash - db_file) : 1;
-	snprintf(path, sizeof(path), "%.*s/genius.db", length, slash ? db_file : ".");
-	pthread_mutex_unlock(&db_lock);
-	geniusbuild_result_t result = geniusbuild_run(path, &scan_cancel, genius_progress, NULL);
-	if (result == GENIUSBUILD_OK) {
-		// Retire the mounted cache only after the rename. Outstanding mix
-		// snapshots keep their borrowed memory until they are released.
-		geniusdb_close();
-		if (!scan_cancel) {
-			geniusdb_open(path);
-		}
-	} else if (result == GENIUSBUILD_CURRENT && !scan_cancel && !geniusdb_available()) {
-		geniusdb_open(path);
-	}
-	if (result != GENIUSBUILD_OK && result != GENIUSBUILD_CURRENT && result != GENIUSBUILD_CANCELLED) {
-		pthread_mutex_lock(&scan_progress_lock);
-		scan_progress.genius_failed = true;
-		pthread_mutex_unlock(&scan_progress_lock);
-		fprintf(stderr, "library: Smart Mix build failed (%d); library scan outcome is unchanged\n", result);
-	}
-}
-
 static void *scan_thread_func(void *arg) {
 	(void)arg;
 
@@ -6408,7 +6308,6 @@ static void *scan_thread_func(void *arg) {
 	// thread gone and starts its own.
 	bool attempted = false;
 	bool done = false;
-	bool genius_attempted = false;
 	for (;;) {
 		pthread_mutex_lock(&rules_lock);
 		bool wanted = reorganize_pending || (scan_mode == SCAN_REORGANIZE && !attempted);
@@ -6420,14 +6319,6 @@ static void *scan_thread_func(void *arg) {
 			reorganize_pending = false;
 		}
 		if (!again) {
-			// Once the index itself is settled, build or refresh the Smart
-			// Mix graph as the scan's last phase.
-			if (!wanted && (!attempted || done) && !genius_attempted && !scan_cancel && !scan_db_failed) {
-				genius_attempted = true;
-				pthread_mutex_unlock(&rules_lock);
-				genius_build_run();
-				continue; // drain settings handed over during ranking as well
-			}
 			// The notice that went up for it comes down either way.
 			if ((wanted || attempted) && update_listener) {
 				update_listener(done && !wanted ? LIBRARY_UPDATE_REORGANIZED : LIBRARY_UPDATE_STOPPED, 0, 0, 0);
@@ -6558,8 +6449,8 @@ void library_set_update_listener(library_update_listener_t listener) { update_li
 
 bool library_card_returned(const char *root) {
 	// This entry point is for automatic work only. With Detect changes off,
-	// returning to the card must not start a change check, index maintenance
-	// or a graph-only Smart Mix run. Manual scans and reorganization have
+	// returning to the card must not start a change check or index
+	// maintenance. Manual scans and reorganization have
 	// their own entry points and remain available.
 	if (!library_is_open() || scan_running || !library_detect_changes()) {
 		return false;
@@ -6661,13 +6552,13 @@ static void library_scan_stop_and_wait(void) {
 
 	// The thread tests the flag once per directory entry, so this is a
 	// handful of milliseconds in practice. After four seconds, log the wait
-	// but keep waiting: closing or unmounting while a Smart Mix staging
-	// writer is still alive is not safe, and an open file would block unmount.
+	// but keep waiting: closing or unmounting while it still
+	// writes is not safe, and an open file would block unmount.
 	for (int i = 0; i < 400 && scan_running; i++) {
 		usleep(10 * 1000);
 	}
 	if (scan_running) {
-		fprintf(stderr, "library: waiting for scan/Smart Mix I/O before closing the card\n");
+		fprintf(stderr, "library: waiting for the scan before closing the card\n");
 		while (scan_running) {
 			usleep(10 * 1000);
 		}

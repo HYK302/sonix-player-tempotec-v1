@@ -167,6 +167,7 @@ void popover_show_editor(lv_obj_t *anchor, const popover_item_t *items, int coun
 		if (i + 1 < count) {
 			lv_obj_t *sep = lv_obj_create(card);
 			lv_obj_set_size(sep, lv_pct(94), 1);
+			lv_obj_set_scrollable(sep, false); // or it has a scrollbar of its own, a pixel high
 			lv_obj_set_style_bg_color(sep, theme()->text_secondary, 0);
 			lv_obj_set_style_bg_opa(sep, LV_OPA_20, 0);
 			lv_obj_set_style_border_width(sep, 0, 0);
@@ -187,6 +188,9 @@ void popover_show_editor(lv_obj_t *anchor, const popover_item_t *items, int coun
 		card_h = max_card_h;
 		lv_obj_set_height(card, card_h);
 		lv_obj_set_scrollable(card, true);
+		// Its bar stays off the rounded corners.
+		lv_obj_set_style_pad_ver(card, POPOVER_RADIUS, LV_PART_SCROLLBAR);
+		lv_obj_set_style_pad_right(card, 2, LV_PART_SCROLLBAR);
 	}
 
 	int x = a.x1 + (a.x2 - a.x1) / 2 - card_w / 2;

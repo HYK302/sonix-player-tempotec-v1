@@ -66,6 +66,7 @@ static void two_tracks(void) {
 static lv_obj_t *queue_page;
 static bool queue_page_on_open;
 
+void playermenu_close(bool animate) { (void)animate; }
 void trackmenu_open_queue(void) {
 	opened++;
 	player_sheet_close(false); // as the real one does, wherever it is called from

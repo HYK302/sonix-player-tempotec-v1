@@ -26,50 +26,12 @@ extern lv_obj_t *medialist_albums_screen;
 
 void medialist_init(gui_config_t *cfg);
 
-// Whether tapping an artist or a genre opens its records or its tracks. On by
-// default; Music > Display options turns it off, and an artist or genre page is
-// then a flat list of tracks (an artist's with the album grouping on the corner
-// button).
-bool medialist_album_view(void);
-void medialist_set_album_view(bool on);
-
-// "Albums in a grid": the album list drawn as covers -- four to the V1's
-// 240 px panel, six across on the wider boards -- instead of as rows. Off by
-// default. The track, artist and genre lists keep their rows whatever this
-// says: there is no cover to fill a tile with on them. Music > Display options
-// > Library.
-bool medialist_album_grid(void);
-void medialist_set_album_grid(bool on);
-
 // "Go to the current track": All tracks, Albums, Artists, Album artists and
 // Genres open scrolled to the row of what is playing -- the track itself in
 // All tracks, its album, artist, album artist or genre in the others. Off by
 // default; Music > Display options.
 bool medialist_go_to_current(void);
 void medialist_set_go_to_current(bool on);
-
-// Whether a track row wears a small badge saying what it is -- lossy, CD,
-// hi-res or DSD -- under its title. Off by default.
-bool medialist_quality_badges(void);
-void medialist_set_quality_badges(bool on);
-
-// "Show artist": the artist under the title of each row, on the lists `lists`
-// picks out -- all the tracks, the albums, a genre's albums and tracks, the
-// favourites, the playlists. The tracks show their own artist, the albums
-// their album artist.
-#define MEDIALIST_ARTIST_TRACKS 1
-#define MEDIALIST_ARTIST_ALBUMS 2
-#define MEDIALIST_ARTIST_GENRES 4
-#define MEDIALIST_ARTIST_FAVOURITES 8
-#define MEDIALIST_ARTIST_PLAYLISTS 16
-#define MEDIALIST_ARTIST_YEARS 32
-#define MEDIALIST_ARTIST_MOST_PLAYED 64
-#define MEDIALIST_ARTIST_ALL                                                                                       \
-	(MEDIALIST_ARTIST_TRACKS | MEDIALIST_ARTIST_ALBUMS | MEDIALIST_ARTIST_GENRES | MEDIALIST_ARTIST_FAVOURITES |   \
-	 MEDIALIST_ARTIST_PLAYLISTS | MEDIALIST_ARTIST_YEARS | MEDIALIST_ARTIST_MOST_PLAYED)
-bool medialist_show_artist(void);
-int medialist_artist_lists(void);
-void medialist_set_show_artist(bool on, int lists);
 
 // How the player's own list of `kind` narrowed by `filter` is ordered right now:
 // by name or by date, which way round, and an artist's tracks grouped by
@@ -87,18 +49,10 @@ void medialist_sort_prefs(unsigned *desc_mask, unsigned *added_mask, bool *artis
 // for the name kinds both filter arguments are ignored.
 void medialist_open(const char *title, library_list_t kind, library_filter_t filter, const char *filter_value);
 
-// Choosing one track for a Smart Mix to be walked from, rather than one to
-// listen to. The walk starts at the records and drills down as usual -- an
-// album's tracks, an artist's records -- and the mode rides along with it, so
-// the whole library stays reachable. Tapping a track hands its path to `cb`
-// instead of playing it; the corner keeps no buttons, and a long press does
-// not start selection mode.
-typedef void (*medialist_seed_cb_t)(const char *path, void *user);
+// The same, beginning at the song that is on, or at the record it is on.
+void medialist_open_at_playing(const char *title, library_list_t kind, library_filter_t filter, const char *filter_value);
 
-void medialist_open_seed(const char *title, medialist_seed_cb_t cb, void *user);
-
-// Opens one artist the way their disc button was last left: the records, or
-// the tracks strung out. What the search opens an artist with.
+// One artist's records, under a row for all their songs.
 void medialist_open_artist(const char *name);
 lv_obj_t *medialist_artist_screen(void);
 void medialist_open_years(void);

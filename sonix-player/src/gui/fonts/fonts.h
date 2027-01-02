@@ -79,6 +79,7 @@ extern lv_font_t font_ipod_digits; // the stopwatch, bold
 extern lv_font_t font_ipod_dial;   // the screen lock's four digits, bold
 extern lv_font_t font_ipod_ask;	   // ...and the words under them, bold
 extern lv_font_t font_ipod_name;   // the artist under a cover in Cover Flow, regular
+extern lv_font_t font_ipod_letter; // the letter over a fast run, at three times its size
 extern lv_font_t font_ipod_by;	   // ...and on its back, regular
 
 // Loads the faces and fills the objects above. Must run after lv_init() (it

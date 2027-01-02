@@ -68,7 +68,6 @@ static lv_obj_t *main_menu_heading_toggle;
 static lv_obj_t *main_menu_icons_card, *main_menu_icon_scale_value, *main_menu_icon_scale_slider;
 static lv_obj_t *main_menu_books_toggle;
 static lv_obj_t *main_menu_browse_toggle;
-static lv_obj_t *stock_gestures_toggle;
 static lv_obj_t *swipe_up_home_toggle;
 static lv_obj_t *battery_percent_toggle;
 static lv_obj_t *rounded_corners_toggle;
@@ -155,14 +154,6 @@ static void main_menu_icon_scale_cb(lv_event_t *e) {
  (void)e;
  main_menu_set_icon_scale(MAIN_MENU_ICON_SCALE_MIN + (int)lv_slider_get_value(main_menu_icon_scale_slider) * MAIN_MENU_ICON_SCALE_STEP);
  main_menu_icon_scale_show();
-}
-
-// Which edge each sheet is pulled from (see gestures.h). Nothing is rebuilt here:
-// both sheets ask for the arrangement as they open, so the next pull is the one
-// that changes.
-static void stock_gestures_cb(lv_event_t *e) {
-	(void)e;
-	gestures_set_stock(lv_obj_has_state(stock_gestures_toggle, LV_STATE_CHECKED));
 }
 
 static void swipe_up_home_cb(lv_event_t *e) {
@@ -1480,21 +1471,6 @@ void appearance_init(gui_config_t *cfg) {
 		settingsrow_toggle_slider_expanded(main_menu_icons_card, main_menu_icons_only());
 		if (main_menu_icons_only()) lv_obj_add_state(main_menu_icons_toggle, LV_STATE_CHECKED);
 	}
-
-	// The two sheets, and which edge each is pulled from. Classic -- the control
-	// centre from the status bar, Cover Flow up from the main menu -- is what this
-	// fork has always done, so it stays the default and nobody's gestures move
-	// because of an update. The stock arrangement is the TempoTec firmware's.
-	settingsrow_toggle(container, "appearance_stock_gestures", &stock_gestures_toggle, stock_gestures_cb);
-	if (gestures_stock()) {
-		lv_obj_add_state(stock_gestures_toggle, LV_STATE_CHECKED);
-	}
-	lv_obj_t *gesture_note = lv_label_create(container);
-	lv_label_set_long_mode(gesture_note, LV_LABEL_LONG_WRAP);
-	lv_obj_set_width(gesture_note, lv_pct(100));
-	lv_obj_add_style(gesture_note, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(gesture_note, &font_ui_22, 0);
-	lv_label_set_text(gesture_note, tr("appearance_stock_gestures_note"));
 
 	settingsrow_toggle(container, "appearance_swipe_up_home", &swipe_up_home_toggle, swipe_up_home_cb);
 	if (gestures_swipe_up_home()) {

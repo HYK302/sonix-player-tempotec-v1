@@ -24,7 +24,6 @@
 
 #include "src/gui/board_profile.h"
 #include "src/gui/fonts/fonts.h"
-#include "src/gui/library/geniusui.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/library/playlistpage.h"
 #include "src/gui/nowplaying/player.h"
@@ -169,6 +168,7 @@ void fonts_register_change(void (*cb)(void)) {}
 void bootlogo_set(int choice, bool dark) {}
 bool bootpic_present(void) { return false; }
 void switcher_attach_back_gesture(lv_obj_t *screen) {}
+void switcher_mark_fresh_start(lv_obj_t *screen) {}
 void switcher_set_back_guard(lv_obj_t *screen, bool (*handler)(void)) {}
 void switcher_set_back_guard_peek(lv_obj_t *screen, bool (*peek)(void)) {}
 bool switcher_back_drag_active(void) { return false; }
@@ -185,9 +185,7 @@ void toast_busy(const char *text) {}
 void toast_busy_end(void) {}
 void gui_notify_popup(const char *text) {}
 void medialist_open(const char *title, library_list_t kind, library_filter_t filter, const char *filter_value) {}
-void medialist_open_seed(const char *title, medialist_seed_cb_t cb, void *user) {}
 void medialist_playlist_renamed(const char *old_name, const char *new_name) {}
-void geniusui_create_playlist(const char *seed_path) {}
 unsigned library_revision(library_list_t kind) { return 1; }
 int library_fav_add_many(const library_fav_row_t *rows, int count) { return 0; }
 void thread_be_background(const char *name) {}
@@ -558,7 +556,6 @@ int main(int argc, char **argv) {
 	assert(!tidalsync_playlists_failed());
 	assert(screen_shows_text(playlistpage_screen, "Own 1"));
 	assert(screen_shows_text(playlistpage_screen, "Own 60"));
-	assert(screen_shows_text(playlistpage_screen, "1 track"));
 
 	/* 4. Picking a playlist: double-tap guard (sync_busy), backing out before
 	 * completion leaves the caller on their new screen, and active completion

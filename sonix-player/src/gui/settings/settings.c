@@ -6,7 +6,6 @@
 #include "lvgl/lvgl.h"
 
 #include "src/gui/settings/appearance.h"
-#include "src/gui/settings/ccsettings.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/settings/devoptions.h"
 #include "src/gui/settings/language.h"
@@ -17,7 +16,6 @@
 #include "src/gui/shell/keyboard.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/settings/powersettings.h"
-#include "src/gui/shell/quickpanel.h"
 #include "src/gui/settings/remap.h"
 #include "src/gui/settings/volumesteprow.h"
 #include "src/gui/settings/screensaver.h"
@@ -70,9 +68,6 @@ lv_obj_t *settings_screen_page(void) { return screensettings_screen; }
 lv_obj_t *settings_other_page(void) { return othersettings_screen; }
 static lv_obj_t *brightness_slider;
 static lv_obj_t *brightness_value;
-static lv_obj_t *cc_level_pills, *cc_level_pill[3]; // what the control centre's rail(s) are for
-static lv_obj_t *cc_level_note;
-static lv_obj_t *cc_both_switch;
 // The volume read as a voltage (volumereadout.h): the switch, and under it the
 // socket the figure is for.
 static lv_obj_t *volume_voltage_switch;
@@ -327,53 +322,6 @@ static void brightness_released_cb(lv_event_t *e) {
 	config_save();
 }
 
-// One row of three pills serves both settings: a single rail picks one of its
-// three jobs, two rails pick which pair of those jobs to show. The labels and
-// the active pill change with the Both sliders switch, but neither choice is
-// lost when the switch flips back.
-static void cc_level_refresh(void) {
-	static const char *single_tags[3] = {
-		"settings_cc_slider_brightness", "settings_cc_slider_volume", "settings_cc_slider_soundfield"
-	};
-	static const char *pair_tags[3] = {
-		"settings_cc_pair_bright_vol", "settings_cc_pair_bright_sf", "settings_cc_pair_vol_sf"
-	};
-	bool both = quickpanel_both_sliders();
-	bool soundfield = addons_enabled("soundfield");
-	int active = both ? (int)quickpanel_level_pair() : (int)quickpanel_level_target();
-	for (int i = 0; i < 3; i++) {
-		if (!cc_level_pill[i]) continue;
-		lv_label_set_text(lv_obj_get_child(cc_level_pill[i], 0), tr(both ? pair_tags[i] : single_tags[i]));
-		settingsrow_pill_active(cc_level_pill[i], i == active);
-		// A module switched off in Plugins has no width to move, so both
-		// pairs that contain it are unavailable until it is on again.
-		bool sf_choice = both ? i > 0 : i == QP_LEVEL_SOUNDFIELD;
-		lv_obj_set_state(cc_level_pill[i], LV_STATE_DISABLED, sf_choice && !soundfield);
-	}
-	if (cc_level_note) lv_label_set_text(cc_level_note, tr(both ? "settings_cc_pair_note" : "settings_cc_slider_note"));
-}
-
-static void cc_level_pick_cb(lv_event_t *e) {
-	int choice = (int)(intptr_t)lv_event_get_user_data(e);
-	bool both = quickpanel_both_sliders();
-	bool soundfield = addons_enabled("soundfield");
-	if (!soundfield && (both ? choice > 0 : choice == QP_LEVEL_SOUNDFIELD)) {
-		return; // a module switched off in Plugins has no width to move
-	}
-	if (both) {
-		quickpanel_set_level_pair((quickpanel_level_pair_t)choice);
-	} else {
-		quickpanel_set_level_target((quickpanel_level_target_t)choice);
-	}
-	cc_level_refresh();
-}
-
-static void cc_both_toggled_cb(lv_event_t *e) {
-	(void)e;
-	quickpanel_set_both_sliders(lv_obj_has_state(cc_both_switch, LV_STATE_CHECKED));
-	cc_level_refresh();
-}
-
 // Volume as voltage: the switch, the two sockets under it, and which of them
 // is lit. The pills hide with the switch off, as the screensaver's do: which
 // socket means nothing while the reading is the plain number.
@@ -497,38 +445,6 @@ static void build_screen_page(gui_config_t *cfg) {
 
 	lv_obj_add_event_cb(brightness_slider, brightness_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
 	lv_obj_add_event_cb(brightness_slider, brightness_released_cb, LV_EVENT_RELEASED, NULL);
-
-	// What the slider(s) under the control centre's buttons are for. A single
-	// rail picks brightness (where the stock firmware puts it), volume, or
-	// Soundfield width; two rails pick any pair of those three. A player that
-	// only ever used the old volume switch sees Volume selected here, which
-	// is the answer it already gave.
-	settingsrow_pills(container, "settings_cc_slider", &cc_level_pills);
-	cc_level_pill[QP_LEVEL_BRIGHTNESS] =
-		settingsrow_pill(cc_level_pills, "settings_cc_slider_brightness", QP_LEVEL_BRIGHTNESS, cc_level_pick_cb);
-	cc_level_pill[QP_LEVEL_VOLUME] =
-		settingsrow_pill(cc_level_pills, "settings_cc_slider_volume", QP_LEVEL_VOLUME, cc_level_pick_cb);
-	cc_level_pill[QP_LEVEL_SOUNDFIELD] =
-		settingsrow_pill(cc_level_pills, "settings_cc_slider_soundfield", QP_LEVEL_SOUNDFIELD, cc_level_pick_cb);
-	if (!addons_enabled("soundfield")) {
-		lv_obj_set_state(cc_level_pill[QP_LEVEL_SOUNDFIELD], LV_STATE_DISABLED, true);
-	}
-	cc_level_refresh();
-	cc_level_note = lv_label_create(container);
-	lv_label_set_long_mode(cc_level_note, LV_LABEL_LONG_WRAP);
-	lv_obj_set_width(cc_level_note, lv_pct(100));
-	lv_obj_add_style(cc_level_note, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(cc_level_note, &font_ui_22, 0);
-	lv_label_set_text(cc_level_note, tr("settings_cc_slider_note"));
-
-	settingsrow_toggle(container, "settings_cc_both", &cc_both_switch, cc_both_toggled_cb);
-	lv_obj_set_state(cc_both_switch, LV_STATE_CHECKED, quickpanel_both_sliders());
-	lv_obj_t *cc_both_note = lv_label_create(container);
-	lv_label_set_long_mode(cc_both_note, LV_LABEL_LONG_WRAP);
-	lv_obj_set_width(cc_both_note, lv_pct(100));
-	lv_obj_add_style(cc_both_note, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(cc_both_note, &font_ui_22, 0);
-	lv_label_set_text(cc_both_note, tr("settings_cc_both_note"));
 
 	// What the volume is read as, in the status bar and on the volume bar: the
 	// 0-100 it has always been, or what the socket puts out at that level
@@ -732,7 +648,6 @@ static void build_other_page(gui_config_t *cfg) {
 
 	settingsrow_add(container, "remap_buttons", NULL, switch_screen_cb, remap_screen);
 	volumesteprow_build(container);
-	settingsrow_add(container, "control_centre", NULL, switch_screen_cb, ccsettings_screen);
 
 	// Which alphabets the keyboard can be laid out in, above the shape of the
 	// keys: the letters matter more than whether they come ten to a row or

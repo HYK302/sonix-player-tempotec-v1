@@ -154,13 +154,10 @@ int main(void) {
 	swipe_up(indev, 120, 220, 100);
 	assert(lv_screen_active() == main_menu_screen);
 
-	// Stock-gesture bottom edge stays reserved for the control centre.
-	gestures_set_stock(true);
+	// From the very bottom edge too: nothing else is pulled from there.
 	switch_screen(subpage);
 	assert(lv_screen_active() == subpage);
 	swipe_up(indev, 120, 300, 180);
-	assert(lv_screen_active() == subpage);
-	swipe_up(indev, 120, 220, 100);
 	assert(lv_screen_active() == main_menu_screen);
 
 	// A control that is slid itself keeps the press: no swipe home, and no swipe

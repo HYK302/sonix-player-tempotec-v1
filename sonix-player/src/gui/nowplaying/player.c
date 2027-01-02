@@ -18,6 +18,7 @@
 #include "src/gui/nowplaying/statusbarlayout.h"
 #include "src/gui/nowplaying/coverloader.h"
 #include "src/gui/nowplaying/ipodview.h"
+#include "src/gui/nowplaying/playermenu.h"
 #include "src/gui/nowplaying/lyricsearch.h"
 #include "src/gui/nowplaying/playbutton.h"
 #include "src/gui/nowplaying/playerdeck.h"
@@ -34,8 +35,6 @@
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/popover.h"
 #include "src/gui/nowplaying/coverflow.h"
-#include "src/gui/shell/gestures.h"
-#include "src/gui/shell/quickpanel.h"
 #include "src/gui/shell/scrolltext.h"
 #include "src/gui/nowplaying/trackmenu.h"
 #include "src/gui/shell/switcher.h"
@@ -58,6 +57,7 @@
 #include "src/system/library/listeningstats.h"
 #include "src/system/library/lrclib.h"
 #include "src/system/library/lyrics.h"
+#include "src/system/library/playlists.h"
 #include "src/system/playback/playlist.h"
 #include "src/system/streaming/podcast.h"
 #include "src/system/streaming/podcastbookmark.h"
@@ -453,7 +453,7 @@ static bool layout_sticker_now;
 // choose from: while that theme is on it stands in for whichever is chosen.
 static bool layout_ipod_now;
 static ipodview_t ipod;
-static lv_obj_t *player_top_edge; // the invisible strip the top sheets are pulled from
+static lv_obj_t *player_top_edge; // the invisible strip the menu is pulled from
 static void ipod_put(bool on);
 static void ipod_names_sync(void);
 static void ipod_buttons_sync(void);
@@ -7334,6 +7334,7 @@ static void progress_slider_event_cb(lv_event_t *e) {
 // that a tap on the lower panel lays over it for a few seconds.
 // ---------------------------------------------------------------------------
 #define IPOD_ROW_MS 6000
+#define TOP_FLICK_PX 24
 
 static bool ipod_scrub; // a finger is on the bar
 static lv_timer_t *ipod_row_timer;
@@ -7993,6 +7994,7 @@ static void sheet_hidden_anim_ready_cb(lv_anim_t *a) {
 
 void player_sheet_close(bool animate) {
 	if (lyrics_offset_editing) popover_close();
+	playermenu_close(false);
 	bool was_open = sheet_open;
 	sheet_open = false;
 	player_status_background_apply();
@@ -8137,19 +8139,38 @@ static void sheet_drag_cb(lv_event_t *e) {
 	}
 }
 
-// The status bar's pull, from the player too.
-//
-// Every other page pulls a sheet down from the status bar, and this page hides
-// the status bar so its artwork can run to the top edge, so there is nothing to
-// pull. This strip stands in for it: the same gesture, at the same edge, on a
-// piece of the artwork that has nothing else to do. Which sheet it brings is the
-// setting in gestures.h -- the control centre in the classic arrangement, Cover
-// Flow in the stock one -- exactly as on every other page.
-//
-// Vertical dominance is required before it engages: a sideways drag across the
-// top of the artwork is somebody putting the player away, not somebody reaching
-// for the brightness or the records.
-static void player_top_sheet_pull_cb(lv_event_t *e) {
+// What a choice in the iPod's menu does.
+static bool player_menu_pick(playermenu_item_t item) {
+	if (item == PLAYERMENU_ALBUM) {
+		trackmenu_show_album();
+	} else if (item == PLAYERMENU_ARTIST) {
+		trackmenu_show_artist_albums(ipod.artist);
+	} else {
+		device_state_t state;
+		device_state_get(&state);
+		if (!state.current_file[0] ||
+			playlists_add_track_checked(PLAYLISTS_ON_THE_GO, state.current_file, true, true) != PLAYLISTS_ADD_OK) {
+			gui_notify_popup("playlist_cannot_add_the_track");
+			return false;
+		}
+	}
+	return true;
+}
+
+// It is about a song: a station, a book and an episode have none of the three.
+static bool player_menu_fits(void) {
+	if (!layout_ipod_now || !sheet_open || live_mode || audiobook_mode || podcast_mode || lyrics_progress > 0 ||
+		coverflow_is_open()) {
+		return false;
+	}
+	device_state_t state;
+	device_state_get(&state);
+	return state.current_file[0] != '\0';
+}
+
+// The pull down from the top edge, which brings that menu. It has to be more down
+// than sideways: a sideways drag up there is somebody putting the player away.
+static void player_top_pull_cb(lv_event_t *e) {
 	static lv_point_t start;
 	static bool tracking;
 	static bool engaged;
@@ -8158,59 +8179,34 @@ static void player_top_sheet_pull_cb(lv_event_t *e) {
 	if (!indev) {
 		return;
 	}
-
+	lv_point_t p;
+	lv_indev_get_point(indev, &p);
 	lv_event_code_t code = lv_event_get_code(e);
 	if (code == LV_EVENT_PRESSED) {
-		lv_indev_get_point(indev, &start);
-		tracking = !coverflow_is_open() && !quickpanel_is_open();
+		start = p;
+		tracking = player_menu_fits();
 		engaged = false;
 		return;
 	}
 	if (!tracking) {
 		return;
 	}
-
-	lv_point_t p;
-	lv_indev_get_point(indev, &p);
-	int dy = p.y - start.y;
-	int dx = p.x - start.x;
-
+	int dx = p.x - start.x, dy = p.y - start.y;
 	if (code == LV_EVENT_PRESSING) {
-		if (!engaged) {
-			int adx = dx < 0 ? -dx : dx;
-			if (dy < 6 || dy <= adx) {
-				return; // still just a press, or a sideways one
-			}
-			// A closed library, the setting, or a device busy with something
-			// else all say no here, and the finger is left alone.
-			if (gestures_stock()) {
-				if (!coverflow_drag_begin()) {
-					tracking = false;
-					return;
-				}
-			} else {
-				quickpanel_drag_begin();
-			}
+		if (!engaged && dy >= 6 && dy > LV_ABS(dx)) {
 			engaged = true;
+			playermenu_drag_begin();
 		}
-		if (gestures_stock()) {
-			coverflow_drag_update(dy);
-		} else {
-			quickpanel_drag_update(dy);
+		if (engaged) {
+			playermenu_drag_update(dy);
 		}
 		return;
 	}
-
-	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
-		tracking = false;
-		if (engaged) {
-			engaged = false;
-			if (gestures_stock()) {
-				coverflow_drag_end();
-			} else {
-				quickpanel_drag_end();
-			}
-		}
+	tracking = false;
+	if (engaged) {
+		playermenu_drag_end();
+	} else if (code == LV_EVENT_RELEASED && dy >= TOP_FLICK_PX && dy > LV_ABS(dx)) {
+		playermenu_open(); // over between two readings of the touch panel
 	}
 }
 
@@ -9790,8 +9786,10 @@ void player_init(gui_config_t *cfg) {
 
 	if (compact) ipod_build(); // the iPod theme's page, hidden under any other
 
+	playermenu_init(player_screen, IPODVIEW_BAR_H, player_menu_pick);
+
 	// Last, so it is above the artwork: an invisible strip exactly where the
-	// status bar would be, owning the pull-down that brings the sheet in.
+	// status bar would be, owning the pull-down that brings the menu.
 	lv_obj_t *top_edge = lv_obj_create(player_screen);
 	lv_obj_remove_style_all(top_edge);
 	// With the status bar hidden, this strip is the only place to start the
@@ -9801,10 +9799,10 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_pos(top_edge, 0, 0);
 	lv_obj_set_scrollable(top_edge, false);
 	lv_obj_set_clickable(top_edge, true);
-	lv_obj_add_event_cb(top_edge, player_top_sheet_pull_cb, LV_EVENT_PRESSED, NULL);
-	lv_obj_add_event_cb(top_edge, player_top_sheet_pull_cb, LV_EVENT_PRESSING, NULL);
-	lv_obj_add_event_cb(top_edge, player_top_sheet_pull_cb, LV_EVENT_RELEASED, NULL);
-	lv_obj_add_event_cb(top_edge, player_top_sheet_pull_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(top_edge, player_top_pull_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(top_edge, player_top_pull_cb, LV_EVENT_PRESSING, NULL);
+	lv_obj_add_event_cb(top_edge, player_top_pull_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(top_edge, player_top_pull_cb, LV_EVENT_PRESS_LOST, NULL);
 	lv_obj_move_foreground(top_edge);
 	tap_attach(top_edge, ipod_bar_cb);
 	player_top_edge = top_edge;

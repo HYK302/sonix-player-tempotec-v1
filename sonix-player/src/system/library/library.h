@@ -178,7 +178,6 @@ typedef enum {
 	LIBRARY_UPDATE_REORGANIZING,
 	LIBRARY_UPDATE_REORGANIZED,
 	LIBRARY_UPDATE_SCANNED,
-	LIBRARY_UPDATE_GENIUS,
 } library_update_event_t;
 typedef void (*library_update_listener_t)(library_update_event_t event, int added, int removed, int updated);
 void library_set_update_listener(library_update_listener_t listener);
@@ -202,9 +201,6 @@ typedef enum {
 	LIBRARY_PHASE_CHECKING,
 	LIBRARY_PHASE_READING,
 	LIBRARY_PHASE_REORGANIZING,
-	LIBRARY_PHASE_GENIUS_CHECKING,
-	LIBRARY_PHASE_GENIUS_BUILDING,
-	LIBRARY_PHASE_GENIUS_PUBLISHING,
 	LIBRARY_PHASE_DONE,
 } library_scan_phase_t;
 typedef struct {
@@ -212,7 +208,6 @@ typedef struct {
 	unsigned serial;
 	int completed, total;
 	uint32_t elapsed_ms;
-	bool genius_failed, genius_published;
 } library_scan_progress_t;
 void library_scan_progress(library_scan_progress_t *out);
 
@@ -245,23 +240,6 @@ void library_set_log_database(bool enabled);
 // ---------------------------------------------------------------------------
 // Reading the index
 // ---------------------------------------------------------------------------
-
-// Raw scanned tags, not the split/joined browsing values. Borrowed, exact
-// UTF-8 byte lengths; NULL tags/year become empty/zero. Fields over 4096 bytes
-// carry their exact length and an empty payload, and must be rejected by the
-// callback before dereferencing that length. Callback runs under
-// the existing index lock and must not call the library. False on SQL error,
-// cancellation or callback refusal. The bounded stream delivers at most one
-// row past the builder's limit (GENIUSBUILD_MAX_TRACKS + 1): a Smart Mix
-// builder rejects the extra row rather than growing without bound.
-// revision identifies the input view and must still match before publication.
-typedef struct {
-	const char *path, *artist, *album, *genre;
-	size_t path_bytes, artist_bytes, album_bytes, genre_bytes;
-	int64_t year;
-} library_tags_t;
-typedef bool (*library_tags_cb)(const library_tags_t *tags, void *user);
-bool library_read_tags(library_tags_cb cb, void *user, const atomic_bool *cancel, unsigned *revision);
 
 typedef enum {
 	LIBRARY_LIST_TRACKS,
@@ -363,6 +341,9 @@ bool library_track_explicit(const char *path);
 // Whether any track of an album (name, or name+key value as the Albums list
 // carries it) carries the flag. One explicit song marks the whole record.
 bool library_album_explicit(const char *album_value);
+
+// How many tracks the list opened on that album would hold.
+int library_album_track_count(const char *album_value);
 
 // The album a track belongs to, as its name. False when the file is not
 // indexed or carries no album tag.

@@ -72,7 +72,6 @@
 #include "src/system/device/sysserver.h"
 #include "src/system/core/utils.h"
 #include "src/system/core/utils.h"
-#include "src/system/library/geniusdb.h"
 
 #ifndef PATH_MAX
 #define PATH_MAX 4096
@@ -901,7 +900,6 @@ static void card_databases_detach(void) {
 	btlog_card_release();
 	library_close();
 	audiobookdb_close();
-	geniusdb_close();
 	radio_store_close();
 	printf("storage: card databases closed for removal\n");
 }
@@ -924,8 +922,6 @@ static void card_databases_attach(const char *root) {
 	sonixlink_set_db_path(path);
 	snprintf(path, sizeof(path), "%.*s/.local/audiobooks.db", room, root);
 	audiobookdb_open(path);
-	snprintf(path, sizeof(path), "%.*s/.local/genius.db", room, root);
-	geniusdb_open(path);
 	snprintf(path, sizeof(path), "%.*s/.local/thumbs", room, root);
 	sonixlink_set_thumbs_path(path);
 	sonixlink_set_card_root(root);
@@ -1445,15 +1441,15 @@ static uint32_t now_ms(void) {
 // reaches the stream itself, so synchronised, bluealsa passes it on to the
 // headphones, and separate, bluealsa attenuates on this side.
 #define WHEEL_REPEAT_MS 80
-static volatile bool wheel_turning; // the last press went to a list, not to the volume
+static volatile bool wheel_turning; // the last press went to a list, and was not a skip
 
 void input_set_wheel(bool on) { wheel_turning = on; }
 
-// The keys on the case are the iPod's wheel while there is a screen to turn it
-// on. Which page is up is the interface thread's to know, so the press is handed
-// over and the volume step, if it comes to that, is taken there. Everything
-// else -- the screen off, a film, the headphone remote -- is the volume here
-// and now.
+// Previous and next on the case are the iPod's wheel while there is a screen to
+// turn it on, and play is its button. Which page is up is the interface thread's
+// to know, so the press is handed over and it says whether it took it: see
+// input_set_wheel(). Everything else -- the screen off, a film, the headphone
+// remote -- skips. The volume keys are the volume wherever they are pressed.
 static bool keys_are_wheel(void) { return power_screen_is_on() && !videoplayer_is_active(); }
 
 static void apply_volume_step(int code) {
@@ -1743,6 +1739,21 @@ static bool mapped_action_seeks(keymap_button_t button) {
 	return action == KEYMAP_ACTION_NEXT || action == KEYMAP_ACTION_PREV;
 }
 
+// Whether a press of this key is to be offered to the page as the wheel's.
+static bool key_turns_wheel(int code, bool headset) {
+	return !headset && code >= 0 && keys_are_wheel() && mapped_action_seeks(keymap_button_for_code(code));
+}
+
+static void wheel_press(int code, bool done) {
+	bool down = effective_action(keymap_button_for_code(code)) == KEYMAP_ACTION_NEXT;
+	if (!done) {
+		wheel_turning = true; // until it is answered
+		gui_notify_key(down ? GUI_KEY_WHEEL_DOWN : GUI_KEY_WHEEL_UP);
+	} else {
+		gui_notify_key(down ? GUI_KEY_WHEEL_DOWN_DONE : GUI_KEY_WHEEL_UP_DONE);
+	}
+}
+
 // One step, in whichever direction the button means. Nothing is asked of the
 // decoder here: the step moves the scrub position, the interface follows it,
 // and the seek itself happens when the button is let go (device_state.h).
@@ -1813,26 +1824,24 @@ static void run_mapped_action(keymap_button_t button) {
 	case KEYMAP_ACTION_PLAY_PAUSE:
 		gui_notify_key(keys_are_wheel() ? GUI_KEY_SELECT : GUI_KEY_PLAY_PAUSE);
 		break;
-	case KEYMAP_ACTION_PREV:
-		gui_notify_key(GUI_KEY_PREV);
-		break;
-	case KEYMAP_ACTION_NEXT:
-		gui_notify_key(GUI_KEY_NEXT);
-		break;
-	case KEYMAP_ACTION_VOLUME_UP:
+	case KEYMAP_ACTION_PREV: // the whole press at once, where there is a wheel
 		if (keys_are_wheel()) {
 			gui_notify_key(GUI_KEY_WHEEL_UP);
+			gui_notify_key(GUI_KEY_WHEEL_UP_DONE);
 		} else {
-			apply_volume_step(KEY_VOLUMEUP);
+			gui_notify_key(GUI_KEY_PREV);
 		}
 		break;
-	case KEYMAP_ACTION_VOLUME_DOWN:
+	case KEYMAP_ACTION_NEXT:
 		if (keys_are_wheel()) {
 			gui_notify_key(GUI_KEY_WHEEL_DOWN);
+			gui_notify_key(GUI_KEY_WHEEL_DOWN_DONE);
 		} else {
-			apply_volume_step(KEY_VOLUMEDOWN);
+			gui_notify_key(GUI_KEY_NEXT);
 		}
 		break;
+	case KEYMAP_ACTION_VOLUME_UP: apply_volume_step(KEY_VOLUMEUP); break;
+	case KEYMAP_ACTION_VOLUME_DOWN: apply_volume_step(KEY_VOLUMEDOWN); break;
 	case KEYMAP_ACTION_BACK:
 		gui_notify_key(GUI_KEY_BACK);
 		break;
@@ -2049,6 +2058,8 @@ static void *input_thread_func(void *arg) {
 	uint32_t dbl_until = 0;
 	// The held key has already repeated its action: its release is not a click.
 	bool held_repeated = false;
+	// The held key is the wheel, for as long as the page does not say otherwise.
+	bool held_wheel = false;
 
 	for (;;) {
 		// The deadline is whatever the held key is waiting for; with nothing
@@ -2140,6 +2151,19 @@ static void *input_thread_func(void *arg) {
 				if ((int32_t)(now - next_repeat) < 0) {
 					continue;
 				}
+				if (held_wheel && (wheel_turning || held_repeated)) {
+					if (!suppressed && wheel_turning) {
+						wheel_press(held, false);
+					}
+					held_repeated = true;
+					next_repeat = now + WHEEL_REPEAT_MS;
+					continue;
+				}
+				if (held_wheel) { // not a page for the wheel: it is on its way to a seek
+					held_wheel = false;
+					next_repeat = held_since + SEEK_HOLD_MS;
+					continue;
+				}
 				bool seeking = key_seeks_held(held, info->headset);
 				if (!suppressed) {
 					repeat_held(held, info->headset);
@@ -2153,10 +2177,7 @@ static void *input_thread_func(void *arg) {
 				// The larger the step, the longer until the next: a held key
 				// moves the volume at one pace whichever step is chosen, and
 				// a 10% one does not reach the top before it can be let go.
-				bool wheel = !info->headset && wheel_turning && keys_are_wheel();
-				next_repeat = now + (seeking ? SEEK_REPEAT_MS
-									 : wheel ? WHEEL_REPEAT_MS
-											 : VOLUME_REPEAT_PERIOD_MS * (uint32_t)volumestep_get());
+				next_repeat = now + (seeking ? SEEK_REPEAT_MS : VOLUME_REPEAT_PERIOD_MS * (uint32_t)volumestep_get());
 			} else if (held == KEY_POWER && !long_press_done &&
 					   (int32_t)(now - (held_since + POWER_LONG_PRESS_MS)) >= 0) {
 				long_press_done = true;
@@ -2275,7 +2296,8 @@ static void *input_thread_func(void *arg) {
 			held = ev.code;
 			held_since = now_ms();
 			bool seeks = key_seeks_held(held, info->headset);
-			next_repeat = held_since + (seeks ? SEEK_HOLD_MS : VOLUME_REPEAT_DELAY_MS);
+			held_wheel = !second_click && !combo && key_turns_wheel(held, info->headset);
+			next_repeat = held_since + (seeks && !held_wheel ? SEEK_HOLD_MS : VOLUME_REPEAT_DELAY_MS);
 			long_press_done = false;
 			deferred = false;
 			seeked = false;
@@ -2298,6 +2320,10 @@ static void *input_thread_func(void *arg) {
 			if (dbl_first) {
 				// Decided on release, or by the hold: see the release below.
 				deferred = true;
+				wheel_turning |= held_wheel;
+			} else if (held_wheel) {
+				wheel_press(held, false);
+				deferred = true; // the release says so, should it turn out to be a skip
 			} else if (seeks || play_goes_back(ev.code, info->headset)) {
 				deferred = true; // Play too: held, it is not a press but a step back
 			} else if (!info->headset && ev.code == KEY_VOLUMEDOWN && key_lock_gesture_armed()) {
@@ -2353,7 +2379,11 @@ static void *input_thread_func(void *arg) {
 					// A skip button let go before it became a seek: now it
 					// skips. Likewise a deferred volume down let go before it
 					// started repeating.
-					handle_key_press(node, ev.code, info->headset);
+					if (held_wheel) {
+						wheel_press(ev.code, true);
+					} else {
+						handle_key_press(node, ev.code, info->headset);
+					}
 				}
 				// And one that did become a seek: this is where the music moves
 				// to where the thumb ran to, in a single seek.
@@ -2365,6 +2395,7 @@ static void *input_thread_func(void *arg) {
 				deferred = false;
 				seeked = false;
 				held_repeated = false;
+				held_wheel = false;
 				dbl_first = false;
 				override_button = KEYMAP_BTN_COUNT;
 			}

@@ -1511,11 +1511,8 @@ static lv_obj_t *keep_articles_switch;
 static lv_obj_t *detect_changes_switch;
 static lv_obj_t *display_screen;
 static lv_obj_t *library_screen;
-static lv_obj_t *album_view_switch;
-static lv_obj_t *album_grid_switch;
 static lv_obj_t *browse_covers_switch;
 static lv_obj_t *browse_grid_switch;
-static lv_obj_t *quality_badges_switch;
 static lv_obj_t *allow_delete_switch;
 static lv_obj_t *go_to_current_switch;
 
@@ -1747,14 +1744,6 @@ static void build_scan_page(gui_config_t *cfg) {
 // own lists look is one page further in, under Library.
 // ---------------------------------------------------------------------------
 
-static void album_view_cb(lv_event_t *e) {
-	medialist_set_album_view(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-
-static void album_grid_cb(lv_event_t *e) {
-	medialist_set_album_grid(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-
 static void browse_covers_cb(lv_event_t *e) {
 	config_set_bool("library", "browse_covers", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 	config_save();
@@ -1808,10 +1797,6 @@ static void go_to_current_cb(lv_event_t *e) {
 	medialist_set_go_to_current(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 }
 
-static void quality_badges_cb(lv_event_t *e) {
-	medialist_set_quality_badges(lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
-}
-
 // Deleting tracks from the card. Off by default: of everything a selection can
 // do, this is the one that destroys something, and it is not a thing to
 // discover by pressing the button next to "add to the favourites".
@@ -1820,54 +1805,6 @@ bool musicsettings_allow_delete(void) { return config_get_bool("library", "allow
 static void allow_delete_cb(lv_event_t *e) {
 	config_set_bool("library", "allow_delete", lv_obj_has_state(lv_event_get_target(e), LV_STATE_CHECKED));
 	config_save();
-}
-
-// "Show artist": a switch, and under it one pill per list it can be shown on.
-// The pills are each on or off rather than one of three -- the artist can be
-// wanted on the albums and on all the tracks alike -- and at least one stays
-// on: a switch that is on and shows nothing anywhere is one nobody can read.
-static lv_obj_t *artist_switch;
-static lv_obj_t *artist_pills;
-#define ARTIST_PILLS 7
-static lv_obj_t *artist_pill[ARTIST_PILLS];
-static const int ARTIST_PILL_BITS[ARTIST_PILLS] = {
-	MEDIALIST_ARTIST_TRACKS,	 MEDIALIST_ARTIST_ALBUMS,	MEDIALIST_ARTIST_GENRES,	  MEDIALIST_ARTIST_YEARS,
-	MEDIALIST_ARTIST_FAVOURITES, MEDIALIST_ARTIST_PLAYLISTS, MEDIALIST_ARTIST_MOST_PLAYED};
-
-static void artist_refresh(void) {
-	if (!artist_switch) {
-		return;
-	}
-	bool on = medialist_show_artist();
-	int lists = medialist_artist_lists();
-	if (on) {
-		lv_obj_add_state(artist_switch, LV_STATE_CHECKED);
-		lv_obj_set_hidden(artist_pills, false);
-	} else {
-		lv_obj_remove_state(artist_switch, LV_STATE_CHECKED);
-		lv_obj_set_hidden(artist_pills, true);
-	}
-	for (int i = 0; i < ARTIST_PILLS; i++) {
-		settingsrow_pill_active(artist_pill[i], (lists & ARTIST_PILL_BITS[i]) != 0);
-	}
-}
-
-static void artist_toggle_cb(lv_event_t *e) {
-	(void)e;
-	medialist_set_show_artist(lv_obj_has_state(artist_switch, LV_STATE_CHECKED), medialist_artist_lists());
-	artist_refresh();
-}
-
-static void artist_pick_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return;
-	}
-	int lists = medialist_artist_lists() ^ (int)(intptr_t)lv_event_get_user_data(e);
-	if ((lists & MEDIALIST_ARTIST_ALL) == 0) {
-		return; // the last one stays on
-	}
-	medialist_set_show_artist(medialist_show_artist(), lists);
-	artist_refresh();
 }
 
 static lv_obj_t *track_artist_switch;
@@ -2516,8 +2453,7 @@ static void build_rearrange_page(gui_config_t *cfg) {
 // ---------------------------------------------------------------------------
 // Library
 //
-// How the library's lists are drawn: what an artist opens on, what a row says
-// under its title, and which tiles the Music page shows. Inside Display
+// What the library's lists may do, and which tiles the Music page shows. Inside Display
 // options, and also reachable directly from the Music settings page.
 // ---------------------------------------------------------------------------
 
@@ -2529,42 +2465,12 @@ static void build_library_page(gui_config_t *cfg) {
 	build_rearrange_page(cfg);
 	settingsrow_add(container, "musicsettings_rearrange_main_page", NULL, switch_screen_cb, rearrange_screen);
 
-	// On: an artist is a list of their records. Off: a flat list of their
-	// tracks, with the grouping button in the corner.
-	settingsrow_toggle(container, "musicsettings_album_view", &album_view_switch, album_view_cb);
-	option_note(container, "musicsettings_artist_opens_albums_note");
-	if (medialist_album_view()) {
-		lv_obj_add_state(album_view_switch, LV_STATE_CHECKED);
-	}
-
-	// Four covers to a screen instead of rows of names, on the album list and
-	// nowhere else. Off by default: the list is how the rest of the player
-	// reads, and a grid is a thing to choose.
-	settingsrow_toggle(container, "musicsettings_album_grid", &album_grid_switch, album_grid_cb);
-	option_note(container, "musicsettings_album_grid_note");
-	if (medialist_album_grid()) {
-		lv_obj_add_state(album_grid_switch, LV_STATE_CHECKED);
-	}
-
 	settingsrow_toggle(container, "musicsettings_browse_covers", &browse_covers_switch, browse_covers_cb);
 	option_note(container, "musicsettings_browse_covers_note");
 	if (config_get_bool("library", "browse_covers", false)) lv_obj_add_state(browse_covers_switch, LV_STATE_CHECKED);
 	settingsrow_toggle(container, "musicsettings_browse_grid", &browse_grid_switch, browse_grid_cb);
 	option_note(container, "musicsettings_browse_grid_note");
 	if (config_get_bool("library", "browse_grid", false)) lv_obj_add_state(browse_grid_switch, LV_STATE_CHECKED);
-
-	// Who a row is by, under its title, on the lists picked here.
-	settingsrow_toggle_pills(container, "musicsettings_show_artist", artist_toggle_cb, &artist_switch, &artist_pills);
-	artist_pill[0] = settingsrow_pill(artist_pills, "music_all_tracks", MEDIALIST_ARTIST_TRACKS, artist_pick_cb);
-	artist_pill[1] = settingsrow_pill(artist_pills, "albums", MEDIALIST_ARTIST_ALBUMS, artist_pick_cb);
-	artist_pill[2] = settingsrow_pill(artist_pills, "music_genres", MEDIALIST_ARTIST_GENRES, artist_pick_cb);
-	artist_pill[3] = settingsrow_pill(artist_pills, "music_years", MEDIALIST_ARTIST_YEARS, artist_pick_cb);
-	artist_pill[4] = settingsrow_pill(artist_pills, "favourites", MEDIALIST_ARTIST_FAVOURITES, artist_pick_cb);
-	artist_pill[5] = settingsrow_pill(artist_pills, "playlists", MEDIALIST_ARTIST_PLAYLISTS, artist_pick_cb);
-	artist_pill[6] = settingsrow_pill(artist_pills, "music_most_played", MEDIALIST_ARTIST_MOST_PLAYED, artist_pick_cb);
-	option_note(container, "musicsettings_show_artist_note");
-	artist_refresh();
-	theme_register_refresh(artist_refresh);
 
 	// It swaps a corner button for Browse, and the V1's header has no such button.
 	if (!bp_is_tempotec_v1()) {
@@ -2584,15 +2490,6 @@ static void build_library_page(gui_config_t *cfg) {
 	option_note(container, "playlist_duplicate_mode_note");
 	duplicate_refresh();
 	theme_register_refresh(duplicate_refresh);
-
-	// A small mark under a track's title saying what the file is. It comes from
-	// what the scan wrote down, so a library indexed by an older build wears no
-	// badges until it is scanned again.
-	settingsrow_toggle(container, "audio_quality", &quality_badges_switch, quality_badges_cb);
-	option_note(container, "musicsettings_shows_the_tracks_audio_quality_wi");
-	if (medialist_quality_badges()) {
-		lv_obj_add_state(quality_badges_switch, LV_STATE_CHECKED);
-	}
 
 	// Deleting tracks from the card: from a library selection or the now-playing
 	// menu. Off by default, because it is the one thing the player can do that
@@ -2730,8 +2627,8 @@ static void build_display_page(gui_config_t *cfg) {
 	build_library_page(cfg);
 	settingsrow_add(container, "musicsettings_library", NULL, switch_screen_cb, library_screen);
 
-	// Whose name goes under the title on the now-playing page, in the control
-	// centre and on the screensaver: the album's artist, as the record is
+	// Whose name goes under the title on the now-playing page and on the
+	// screensaver: the album's artist, as the record is
 	// filed, or the track's own. Off by default -- see metadata_shown_artist().
 	settingsrow_toggle(container, "musicsettings_track_artist", &track_artist_switch, track_artist_cb);
 	option_note(container, "musicsettings_track_artist_note");

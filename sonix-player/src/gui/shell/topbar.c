@@ -11,10 +11,7 @@
 
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/icons.h"
-#include "src/gui/nowplaying/coverflow.h"
-#include "src/gui/shell/gestures.h"
 #include "src/gui/nowplaying/player.h"
-#include "src/gui/shell/quickpanel.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/statusbarstyle.h"
 #include "src/gui/shell/volumereadout.h"
@@ -88,7 +85,6 @@ static int battery_icon_size = BATTERY_ICON_SIZE;
 // How far down a press has to end, with no drag having started, for the pull on
 // the status bar to count as a flick and bring its sheet in anyway.
 // Comfortably more than the wobble of a tap.
-#define FLICK_OPEN_PX 24
 
 static lv_obj_t *top_bar;
 static bool player_color_enabled;
@@ -1105,124 +1101,30 @@ static void topbar_refresh_theme(void) {
 	topbar_refresh_playback();
 }
 
-// A downward drag starting on the status bar pulls a sheet in, and that sheet
-// follows the finger the whole way instead of snapping open the moment the
-// gesture is recognised. A short drag released early goes back out.
-//
-// Which sheet is the setting in gestures.h: the control centre in the classic
-// arrangement, which is the default, and Cover Flow in the stock one. Either way
-// the bar is the right place for it -- it is the top edge of every page, so the
-// pull works wherever it makes sense without a strip of its own going over the
-// first few pixels of each page's content.
-static bool bar_sheet_begin(void) {
-	if (gestures_stock()) {
-		return coverflow_drag_begin();
-	}
-	quickpanel_drag_begin();
-	return true;
-}
-
-static void bar_sheet_update(int dy) {
-	if (gestures_stock()) {
-		coverflow_drag_update(dy);
-	} else {
-		quickpanel_drag_update(dy);
-	}
-}
-
-static void bar_sheet_end(void) {
-	if (gestures_stock()) {
-		coverflow_drag_end();
-	} else {
-		quickpanel_drag_end();
-	}
-}
-
-static void bar_sheet_open(void) {
-	if (gestures_stock()) {
-		coverflow_open();
-	} else {
-		quickpanel_open();
-	}
-}
-
 static void (*tap_cb)(void);
 
 void topbar_on_tap(void (*cb)(void)) { tap_cb = cb; }
 
-static void topbar_drag_cb(lv_event_t *e) {
+static void topbar_press_cb(lv_event_t *e) {
 	static lv_point_t start;
-	static bool tracking;
-	static bool engaged;
-
 	lv_indev_t *indev = lv_indev_active();
 	if (!indev) {
 		return;
 	}
-
-	lv_event_code_t code = lv_event_get_code(e);
-	if (code == LV_EVENT_PRESSED) {
-		lv_indev_get_point(indev, &start);
-		// The bar drives the sheet directly through the drag calls, so the block
-		// and the "one sheet at a time" rule have to be asked here as well as
-		// inside the open(); the drag handler is the path a finger actually takes.
-		tracking = !quickpanel_is_open() && !quickpanel_blocked() && !coverflow_is_open();
-		engaged = false;
-		return;
-	}
-	if (!tracking) {
-		return;
-	}
-
 	lv_point_t p;
 	lv_indev_get_point(indev, &p);
-	int dy = p.y - start.y;
-
-	if (code == LV_EVENT_PRESSING) {
-		if (!engaged) {
-			if (dy < 8) {
-				return; // still a press, not a pull
-			}
-			// A closed library, a device busy with something else, or a sheet
-			// that cannot come in at all all say no here, and the finger is left
-			// alone.
-			if (!bar_sheet_begin()) {
-				tracking = false;
-				return;
-			}
-			engaged = true;
-		}
-		bar_sheet_update(dy);
-		return;
-	}
-
-	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
-		tracking = false;
-		if (engaged) {
-			engaged = false;
-			bar_sheet_end();
-			return;
-		}
-
-		// A flick quick enough to be over between two reads of the touch panel
-		// produces a press and a release with no PRESSING in between, so the
-		// drag above never began and the sheet stayed out -- which from the
-		// outside is a sheet that sometimes ignores a fast swipe. The gesture did
-		// happen: the finger went down on the bar and came up this far below
-		// where it landed.
-		if (dy >= FLICK_OPEN_PX) {
-			bar_sheet_open();
-		} else if (tap_cb && code == LV_EVENT_RELEASED && LV_ABS(dy) < 8 && LV_ABS(p.x - start.x) < 8) {
-			tap_cb();
-		}
+	if (lv_event_get_code(e) == LV_EVENT_PRESSED) {
+		start = p;
+	} else if (tap_cb && LV_ABS(p.y - start.y) < 8 && LV_ABS(p.x - start.x) < 8) {
+		tap_cb();
 	}
 }
 
 // Nothing inside the bar takes a press; the bar does.
 //
-// Every press on the status bar has one meaning -- pull its sheet down -- and
-// topbar_drag_cb() is on the bar itself, so a child that takes the press
-// first is a strip of bar where the gesture does not start. LVGL hands the
+// A tap on the status bar has one meaning, and topbar_press_cb() is on the bar
+// itself, so a child that takes the press first is a strip of bar that does
+// nothing. LVGL hands the
 // press to the topmost clickable object under the finger and nothing bubbles up
 // unless asked to, so one clickable child is one dead patch.
 //
@@ -1257,10 +1159,8 @@ void topbar_init(gui_config_t *cfg) {
 	lv_obj_set_style_radius(top_bar, 0, 0);
 	lv_obj_set_scrollable(top_bar, false);
 	lv_obj_set_clickable(top_bar, true);
-	lv_obj_add_event_cb(top_bar, topbar_drag_cb, LV_EVENT_PRESSED, NULL);
-	lv_obj_add_event_cb(top_bar, topbar_drag_cb, LV_EVENT_PRESSING, NULL);
-	lv_obj_add_event_cb(top_bar, topbar_drag_cb, LV_EVENT_RELEASED, NULL);
-	lv_obj_add_event_cb(top_bar, topbar_drag_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(top_bar, topbar_press_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(top_bar, topbar_press_cb, LV_EVENT_RELEASED, NULL);
 
 	// The default container padding would inset the bar's contents, so it goes.
 	lv_obj_set_style_pad_left(top_bar, 0, 0);

@@ -28,9 +28,9 @@ void theme_icon_fit_scale(lv_obj_t *icon, const lv_image_dsc_t *source, int draw
 }
 
 #ifndef OWN_FACES
-lv_font_t font_ipod_title, font_ipod_name, font_ipod_sub, font_ipod_ask, font_ipod_by, font_ipod_digits;
+lv_font_t font_ipod_title, font_ipod_name, font_ipod_sub, font_ipod_ask, font_ipod_by, font_ipod_letter;
 static void faces_make(void) {
-	lv_font_t *all[] = {&font_ipod_title, &font_ipod_name, &font_ipod_sub, &font_ipod_ask, &font_ipod_by, &font_ipod_digits};
+	lv_font_t *all[] = {&font_ipod_title, &font_ipod_name, &font_ipod_sub, &font_ipod_ask, &font_ipod_by, &font_ipod_letter};
 	for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
 		*all[i] = lv_font_montserrat_14;
 	}
@@ -45,7 +45,7 @@ struct library_index {
 	bool songs;
 	int album;
 };
-static int albums_there = 40, indexes_open;
+static int albums_there = 40, indexes_open, reading_ms;
 static bool card = true, stale;
 static char long_name[300];
 
@@ -64,6 +64,7 @@ library_index_t *library_index_open(library_list_t kind, library_filter_t filter
 	if (ix->songs) {
 		assert(filter == LIBRARY_FILTER_ALBUM && strchr(value, LIBRARY_ALBUM_KEY_SEP));
 		ix->album = album_number(value);
+		lv_tick_inc((uint32_t)reading_ms); // as long as a card takes
 	} else {
 		assert(kind == LIBRARY_LIST_ALBUMS && order == LIBRARY_ORDER_ARTIST);
 	}
@@ -206,14 +207,16 @@ void player_key_play_pause(void) { toggles++; }
 bool player_sheet_is_open(void) { return sheet_up; }
 bool screensaver_is_visible(void) { return saver_up; }
 void screensaver_hide(void) { saver_up = false; }
-bool quickpanel_is_open(void) { return panel_open; }
-bool quickpanel_blocked(void) { return false; }
-void quickpanel_close(void) { panel_open = false; }
+bool playermenu_is_open(void) { return panel_open; }
+void playermenu_close(bool animate) {
+	(void)animate;
+	panel_open = false;
+}
+bool wifitransfer_get_enabled(void) { return false; }
 bool timepage_ring_showing(void) { return ringing; }
 bool screenlock_is_up(void) { return false; }
 bool usbdac_is_active(void) { return false; }
 bool btreceiver_is_active(void) { return false; }
-bool gestures_stock(void) { return false; }
 void videoplayer_ui_suspend(void) { suspends++; }
 void videoplayer_ui_resume(void) { resumes++; }
 void gui_notify_no_card(void) { popups++; }
@@ -533,6 +536,47 @@ static void test_keys(void) {
 	closed_for_good();
 }
 
+// However long the songs take to be read, the cover is seen to turn: both ways,
+// and a frame that comes late does not end it.
+static void test_turning(void) {
+	static const int READING[] = {0, 20, 300, 2000};
+	for (int i = 0; i < 4; i++) {
+		reading_ms = READING[i];
+		coverflow_show();
+		pass(ENTER_MS + 300);
+		for (int way = 0; way < 2; way++) {
+			if (way) {
+				coverflow_back();
+			} else {
+				coverflow_select();
+			}
+			int steps = 0;
+			float last = way ? 1.0f : 0.0f;
+			pass(10);
+			assert(flipping && mode == (way ? MODE_COVERS : MODE_LIST));
+			for (int ms = 0; flipping && ms < 3000; ms += 10) {
+				if (i == 3 && steps == 2) {
+					lv_tick_inc(400);
+				}
+				pass(10);
+				if (flip != last) {
+					assert(way ? flip < last : flip > last);
+					assert(LV_ABS(flip - last) < 0.35f);
+					last = flip;
+					steps++;
+				}
+			}
+			assert(!flipping && steps > 15 && last == (way ? 0.0f : 1.0f));
+			pass(300);
+			assert(way || lengths);
+		}
+		coverflow_close(true);
+		pass(LEAVE_MS + 50);
+		closed_for_good();
+	}
+	reading_ms = 0;
+}
+
 static void test_finger(void) {
 	state_now.current_file[0] = '\0';
 	assert(coverflow_show() && target == 0);
@@ -667,6 +711,7 @@ int main(int argc, char **argv) {
 		}
 		in_cache = !in_cache;
 		test_keys();
+		test_turning();
 		test_finger();
 		test_power_button();
 	}

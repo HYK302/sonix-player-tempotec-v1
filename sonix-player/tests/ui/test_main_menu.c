@@ -902,14 +902,6 @@ int main(int argc, char **argv) {
 
 	assert(!main_menu_books());
 	assert(find_label(lv_obj_get_child(grid, 3), tr("stream")));
-	// Which edge each sheet is pulled from is a choice, and the old arrangement is
-	// the default: nothing moves under anyone's thumb because of an update.
-	assert(!gestures_stock());
-	lv_obj_t *gesture_label = find_label(appearance_screen, tr("appearance_stock_gestures"));
-	assert(gesture_label);
-	lv_obj_t *gesture_toggle = child_of_type(lv_obj_get_parent(gesture_label), &lv_switch_class);
-	assert(gesture_toggle && !lv_obj_has_state(gesture_toggle, LV_STATE_CHECKED));
-
 	assert(gestures_swipe_up_home());
 	lv_obj_t *swipe_home_label = find_label(appearance_screen, tr("appearance_swipe_up_home"));
 	assert(swipe_home_label);

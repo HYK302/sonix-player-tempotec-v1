@@ -16,11 +16,10 @@
 #include "src/gui/nowplaying/coverloader.h"
 #include "src/gui/nowplaying/ipodview.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/nowplaying/playermenu.h"
 #include "src/gui/settings/screensaver.h"
-#include "src/gui/shell/gestures.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/ipodmarks.h"
-#include "src/gui/shell/quickpanel.h"
 #include "src/gui/time/timepage.h"
 #include "src/gui/video/videoplayer_ui.h"
 #include "src/system/audio/usbdac.h"
@@ -31,6 +30,7 @@
 #include "src/system/decode/decode.h"
 #include "src/system/device/power.h"
 #include "src/system/library/library.h"
+#include "src/system/net/wifitransfer.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/playback/playlist.h"
 
@@ -180,7 +180,8 @@ static mask_t letter_mask;
 static char letter_shown;
 
 static float flip; // 0 the cover, 1 its back
-static uint32_t flip_at;
+static uint32_t flip_ms; // of its own time: a frame that took long does not skip what it should have shown
+static bool flip_new;
 static bool flipping;
 
 static library_index_t *back_ix;
@@ -409,6 +410,30 @@ static mask_t mask_make(const char *text, const lv_font_t *font, int most) {
 		}
 	}
 	lv_draw_buf_destroy(shot);
+	return m;
+}
+
+// FreeType bends a letter to the pixels it is drawn on, and at this size the
+// round of an S shows it. Drawn three times as large and brought down, it keeps
+// its shape.
+static mask_t letter_make(const char *text) {
+	mask_t big = mask_make(text, &font_ipod_letter, 240), m = {0};
+	m.a = big.a ? calloc((size_t)((big.w + 2) / 3), (size_t)(big.h / 3)) : NULL;
+	if (m.a) {
+		m.w = (big.w + 2) / 3;
+		m.h = big.h / 3;
+		for (int x = 0; x < m.w; x++) {
+			for (int y = 0; y < m.h; y++) {
+				int sum = 0;
+				for (int i = 3 * x; i < LV_MIN(3 * x + 3, big.w); i++) {
+					const uint8_t *a = big.a + i * big.h + 3 * y;
+					sum += a[0] + a[1] + a[2];
+				}
+				m.a[x * m.h + y] = (uint8_t)(sum / 9);
+			}
+		}
+	}
+	mask_drop(&big);
 	return m;
 }
 
@@ -745,7 +770,7 @@ static void caption_make(int index) {
 	if (letter != letter_shown) {
 		char text[2] = {letter, '\0'};
 		mask_drop(&letter_mask);
-		letter_mask = mask_make(text, &font_ipod_digits, 80);
+		letter_mask = letter_make(text);
 		letter_shown = letter;
 	}
 }
@@ -815,8 +840,7 @@ static void draw_letter(void) {
 			*p = mix(*p, rgb(0x101216), (unsigned)(opa * 20 / 256));
 		}
 	}
-	int text_h = lv_font_get_line_height(&font_ipod_digits);
-	draw_mask(&letter_mask, COVER_MID_X - letter_mask.w / 2, COVER_MID_Y - text_h / 2, 0xffff, opa, 0, VIEW_W - 1, 0);
+	draw_mask(&letter_mask, COVER_MID_X - letter_mask.w / 2, COVER_MID_Y - letter_mask.h / 2, 0xffff, opa, 0, VIEW_W - 1, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -943,7 +967,6 @@ static bool back_fill(int index) {
 	list_drag = 0;
 	chosen_at = lv_tick_get();
 	scrolled_at = 0;
-	lengths_start();
 	bar_refresh(); // finds the song that is playing among them
 	return true;
 }
@@ -1210,7 +1233,8 @@ static void rest(void) {
 static void flip_to(mode_t_ to) {
 	mode = to;
 	flipping = true;
-	flip_at = lv_tick_get();
+	flip_ms = 0;
+	flip_new = true;
 	rest();
 }
 
@@ -1246,11 +1270,13 @@ static uint32_t work(void) {
 		pos = fabsf(way) < 0.004f ? (float)target : pos + way * (1 - expf(-(float)dt / STEP_TAU));
 		dirty_all = moving = true;
 	} else if (open_back) {
-		turn_over();
+		turn_over(); // reads the album, which takes its time
+		now = lv_tick_get();
 	}
 	int nearest = (int)lroundf(pos);
 	if (nearest != caption.index && now - caption_at >= 60) {
 		caption_make(nearest);
+		now = lv_tick_get();
 		dirty_all = true;
 	}
 	if (now - caption_at < CAPTION_MS + FRAME_MS * 2 || nearest != caption.index) {
@@ -1260,10 +1286,15 @@ static uint32_t work(void) {
 		dirty_all = moving = true;
 	}
 	if (flipping) {
-		float left = ease(now - flip_at, FLIP_MS);
+		flip_ms += flip_new ? 0 : dt;
+		flip_new = false;
+		float left = ease(flip_ms, FLIP_MS);
 		flip = mode == MODE_LIST ? 1 - left : left;
-		if (now - flip_at >= FLIP_MS) {
+		if (flip_ms >= FLIP_MS) {
 			flipping = false;
+			if (mode == MODE_LIST) {
+				lengths_start(); // opens every file, which would take the time from the turning
+			}
 			if (mode == MODE_COVERS) {
 				back_drop();
 				caption_rest_at = now;
@@ -1643,7 +1674,7 @@ void coverflow_close(bool animate) {
 bool coverflow_is_open(void) { return is_open; }
 
 static bool has_room(void) {
-	return usable && !quickpanel_is_open() && !quickpanel_blocked() && !usbdac_is_active() && !btreceiver_is_active() &&
+	return usable && !wifitransfer_get_enabled() && !usbdac_is_active() && !btreceiver_is_active() &&
 		   !screenlock_is_up() && !timepage_ring_showing();
 }
 
@@ -1690,6 +1721,7 @@ static bool show(bool from_dark) {
 	caption.index = caption_was.index = -1;
 	is_open = true;
 
+	playermenu_close(false);
 	before = NULL;
 	enter = ENTER_NONE;
 	int w = 0, h = 0;
@@ -1730,9 +1762,6 @@ bool coverflow_double_press(bool from_dark) {
 	}
 	if (is_open && !leaving) {
 		finish_close(); // starts afresh, on what is playing now
-	}
-	if (quickpanel_is_open()) {
-		quickpanel_close();
 	}
 	if (!show(from_dark)) {
 		return false;
@@ -1789,7 +1818,7 @@ static void edge_drag_cb(lv_event_t *e) {
 	lv_indev_get_point(indev, &p);
 	if (code == LV_EVENT_PRESSED) {
 		start = p;
-		tracking = !gestures_stock() && p.y >= (int)(uintptr_t)lv_event_get_user_data(e);
+		tracking = p.y >= (int)(uintptr_t)lv_event_get_user_data(e);
 		return;
 	}
 	if (!tracking) {

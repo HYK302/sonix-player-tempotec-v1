@@ -10,7 +10,7 @@
 
 #include "src/gui/library/browser.h"
 #include "src/gui/nowplaying/coverflow.h"
-#include "src/gui/settings/ccsettings.h"
+#include "src/gui/nowplaying/playermenu.h"
 #include "src/gui/nowplaying/chapters.h"
 #include "src/gui/nowplaying/lyricsearch.h"
 #include "src/gui/wireless/airplay.h"
@@ -27,7 +27,6 @@
 #include "src/gui/shell/ipodmenus.h"
 #include "src/gui/extras/screenlock.h"
 #include "src/gui/shell/wheel.h"
-#include "src/system/device/volumestep.h"
 #include "src/system/playback/device_state.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/shell/corners.h"
@@ -83,7 +82,6 @@
 #include "src/gui/settings/powersettings.h"
 #include "src/gui/settings/powersoundfilepage.h"
 #include "src/gui/shell/powermenu.h"
-#include "src/gui/shell/quickpanel.h"
 #include "src/gui/bluetooth/btreceiverpage.h"
 #include "src/gui/audio/dacpage.h"
 #include "src/system/bluetooth/btreceiver.h"
@@ -553,11 +551,19 @@ static void modal_init(gui_config_t *cfg) {
 
 // --- notifications from the button threads ---
 
-// What covers the page without being a list: the lock screen, the control centre,
-// Cover Flow. The keys are the volume and play/pause there; Cover Flow is asked
-// before this is.
+// What covers the page without being a list: the lock screen and Cover Flow. The
+// keys skip and play or pause there; Cover Flow is asked before
+// this is.
 static bool wheel_is_covered(void) {
-	return screensaver_is_visible() || quickpanel_is_open() || coverflow_is_open();
+	return screensaver_is_visible() || coverflow_is_open();
+}
+
+// Whether previous or next, as it went down, was the wheel's. If not it skips as
+// it is let go.
+static bool wheel_taken;
+static void wheel_took(bool it) {
+	wheel_taken = it;
+	input_set_wheel(it);
 }
 
 // The wheel, Play and back while Cover Flow is up. True when that is all there is
@@ -567,12 +573,12 @@ static bool coverflow_key(gui_key_t key) {
 		return false;
 	}
 	bool leaves = key == GUI_KEY_BACK || key == GUI_KEY_HOME || key == GUI_KEY_PLAYER;
-	if (screensaver_is_visible() || quickpanel_is_open() || timepage_ring_showing() || confirm_visible() ||
+	if (screensaver_is_visible() || timepage_ring_showing() || confirm_visible() ||
 		powermenu_is_open()) {
 		return leaves && !(key == GUI_KEY_BACK && confirm_visible()); // what is in front of it comes first
 	}
 	if (key == GUI_KEY_WHEEL_UP || key == GUI_KEY_WHEEL_DOWN) {
-		input_set_wheel(true);
+		wheel_took(true);
 		coverflow_turn(key == GUI_KEY_WHEEL_DOWN);
 	} else if (key == GUI_KEY_SELECT) {
 		coverflow_select();
@@ -587,8 +593,33 @@ static bool coverflow_key(gui_key_t key) {
 	return true;
 }
 
+// And while Now Playing's own menu is down.
+static bool playermenu_key(gui_key_t key) {
+	if (!playermenu_is_open() || screensaver_is_visible() || timepage_ring_showing() || confirm_visible() ||
+		powermenu_is_open()) {
+		return false;
+	}
+	switch (key) {
+	case GUI_KEY_WHEEL_UP:
+	case GUI_KEY_WHEEL_DOWN:
+		wheel_took(true);
+		playermenu_turn(key == GUI_KEY_WHEEL_DOWN);
+		return true;
+	case GUI_KEY_SELECT: playermenu_select(); return true;
+	case GUI_KEY_BACK: playermenu_close(true); return true;
+	default: return false;
+	}
+}
+
 static void key_async_cb(void *user_data) {
 	gui_key_t key = (gui_key_t)(uintptr_t)user_data;
+
+	if (key == GUI_KEY_WHEEL_UP_DONE || key == GUI_KEY_WHEEL_DOWN_DONE) {
+		if (wheel_taken) {
+			return;
+		}
+		key = key == GUI_KEY_WHEEL_UP_DONE ? GUI_KEY_PREV : GUI_KEY_NEXT;
+	}
 
 	// Behind the lock nothing of the pages is to be reached. The music is.
 	if (screenlock_is_up()) {
@@ -600,30 +631,23 @@ static void key_async_cb(void *user_data) {
 		}
 		if (!wheel_is_covered() &&
 			(key == GUI_KEY_WHEEL_UP || key == GUI_KEY_WHEEL_DOWN || key == GUI_KEY_SELECT)) {
-			input_set_wheel(true);
 			if (key == GUI_KEY_SELECT) {
 				screenlock_select();
 			} else {
-				screenlock_turn(key == GUI_KEY_WHEEL_DOWN);
+				wheel_took(true);
+				screenlock_turn(key == GUI_KEY_WHEEL_UP); // next is the higher digit
 			}
 			return;
 		}
 	}
 
-	if (coverflow_key(key)) {
+	if (coverflow_key(key) || playermenu_key(key)) {
 		return;
 	}
 
 	if (key == GUI_KEY_WHEEL_UP || key == GUI_KEY_WHEEL_DOWN) {
-		bool up = key == GUI_KEY_WHEEL_UP;
-		bool turned = !wheel_is_covered() && wheel_turn(!up);
-		input_set_wheel(turned); // a held key then repeats at the wheel's pace
-		if (turned) {
-			return;
-		}
-		device_state_change_volume_percent(volumestep_delta(up));
-		gui_notify_volume(device_state_get_volume_percent());
-		key = up ? GUI_KEY_VOL_UP : GUI_KEY_VOL_DOWN;
+		wheel_took(!wheel_is_covered() && wheel_turn(key == GUI_KEY_WHEEL_DOWN));
+		return;
 	} else if (key == GUI_KEY_SELECT) {
 		if (!wheel_is_covered() && wheel_select()) {
 			return;
@@ -698,6 +722,8 @@ static void key_async_cb(void *user_data) {
 	case GUI_KEY_PLAYER: player_sheet_open(true); return;
 	case GUI_KEY_WHEEL_UP:
 	case GUI_KEY_WHEEL_DOWN:
+	case GUI_KEY_WHEEL_UP_DONE:
+	case GUI_KEY_WHEEL_DOWN_DONE:
 	case GUI_KEY_SELECT:
 		break; // turned into one of the others at the top
 	}
@@ -722,6 +748,8 @@ static void key_async_cb(void *user_data) {
 	case GUI_KEY_PLAYER:
 	case GUI_KEY_WHEEL_UP:
 	case GUI_KEY_WHEEL_DOWN:
+	case GUI_KEY_WHEEL_UP_DONE:
+	case GUI_KEY_WHEEL_DOWN_DONE:
 	case GUI_KEY_SELECT:
 		break; // handled before transport actions above
 	}
@@ -771,7 +799,7 @@ static void plugins_hint_cb(lv_timer_t *timer) {
 	confirm_notice("plugins_first_run_title", "plugins_first_run_hint");
 }
 
-// Where the keys keep to the volume and to play/pause: pages that are not lists,
+// Where the keys keep to skipping and to play/pause: pages that are not lists,
 // and have a use of their own for a tap. Asked as a page comes up and not once at
 // the start, the games being built when they are first opened.
 static void page_shown(lv_obj_t *screen, bool forward) {
@@ -1015,10 +1043,8 @@ void gui_init(gui_config_t *cfg) {
 	browser_init(cfg);
 
 	// remap_init before settings_init: the key-remap row carries the pointer to
-	// its screen, which has to exist already. The control centre's order page
-	// is reached from the same page and has to exist for the same reason.
+	// its screen, which has to exist already.
 	remap_init(cfg);
-	ccsettings_init(cfg);
 	kblayoutpage_init(cfg); // the keyboard-language row on the same page
 	plugins_init(cfg); // before settings: its row opens this page
 	settings_init(cfg);
@@ -1103,7 +1129,6 @@ void gui_init(gui_config_t *cfg) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);
 	}
 
-	quickpanel_init(cfg); // above the pages, under the popover/power menu
 	popover_init(); // last: its veil must sit above the other top-layer chrome
 	powersettings_init(cfg);
 	powersoundfilepage_init(cfg);

@@ -10,9 +10,10 @@
 #include "src/gui/shell/gui.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/icons.h"
+#include "src/gui/shell/ipodbar.h"
+#include "src/gui/shell/ipodmenu.h"
 #include "src/gui/shell/scrolltext.h"
 #include "src/gui/shell/keyboard.h"
-#include "src/gui/library/geniusui.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/popover.h"
@@ -21,6 +22,7 @@
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
+#include "src/gui/shell/wheel.h"
 #include "src/system/core/lang.h"
 #include "src/system/library/library.h"
 #include "src/system/library/playlists.h"
@@ -58,7 +60,6 @@ static void scale_row_icon(lv_obj_t *icon) {
 #define PLAYLIST_NAME_MAX 200
 
 static lv_obj_t *list;
-static lv_obj_t *title_label;
 
 // Picker mode: the track waiting for a playlist to be chosen.
 static bool picking;
@@ -457,10 +458,6 @@ static void open_playlist(const char *name) {
 	medialist_open(name, LIBRARY_LIST_PLAYLIST, LIBRARY_FILTER_NONE, name);
 }
 
-void playlistpage_open_named(const char *name) {
-	open_playlist(name);
-}
-
 static void row_clicked_cb(lv_event_t *e) {
 	if (player_sheet_drag_active() || switcher_back_drag_active()) {
 		return; // a swipe across the list, not a tap
@@ -575,15 +572,15 @@ static void menu_backup_action(void *user) {
 	menu_name[0] = '\0';
 }
 
-static void menu_btn_cb(lv_event_t *e) {
-	lv_event_stop_bubbling(e);
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
+// A playlist held is asked what to do with it.
+static void row_held_cb(lv_event_t *e) {
+	const char *name = lv_event_get_user_data(e);
+	if (!name || ipodmenu_is_swipe()) {
 		return;
 	}
-
-	const char *name = lv_event_get_user_data(e);
-	if (!name) {
-		return;
+	lv_indev_t *indev = lv_indev_active();
+	if (indev) {
+		lv_indev_wait_release(indev); // the lift is not a tap
 	}
 	snprintf(menu_name, sizeof(menu_name), "%s", name);
 
@@ -594,14 +591,6 @@ static void menu_btn_cb(lv_event_t *e) {
 	};
 	popover_show(lv_event_get_current_target(e), items, 3);
 }
-
-// ---------------------------------------------------------------------------
-// The track count under each name
-//
-// A COUNT over the playlist's own table: no card, no file, nothing to correct
-// afterwards. The number is a column of the index, so it costs no lookups and
-// needs no worker behind it.
-// ---------------------------------------------------------------------------
 
 // `tidal_uuid`, when present, is duplicated and freed with the row. Passing an
 // index into the playlist mirror and re-reading it on tap would be shorter, but
@@ -631,102 +620,53 @@ static void row_pressed_cb(lv_event_t *e) {
 	}
 }
 
-// Returns the subtitle label, for a caller that has to correct it later.
-static lv_obj_t *add_row(const char *name, const char *subtitle, const lv_image_dsc_t *glyph, long qobuz_id,
-						 const char *tidal_uuid) {
-	char *owned = strdup(name);
-	if (!owned) {
-		return NULL;
-	}
+// Measured off a film of the original: ten to a screen, the name alone on each.
+#define ROW_H 30
+#define ROW_TEXT_X 5
+#define ROW_TEXT_BASE 21
+#define ROW_TEXT_RIGHT 16
 
-	lv_obj_t *row = lv_btn_create(list);
-	lv_obj_set_size(row, lv_pct(100), page_row_height());
-	lv_obj_add_style(row, &theme_style_card, 0);
-	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(row, ROW_RADIUS, 0);
-	lv_obj_set_style_border_width(row, 0, 0);
-	lv_obj_set_style_shadow_width(row, 0, 0);
-	lv_obj_set_style_pad_hor(row, page_row_pad(), 0);
-	lv_obj_set_style_pad_ver(row, compact_page() ? 6 : 10, 0);
-	lv_obj_set_style_pad_column(row, page_icon_gap(), 0);
-	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+static void row_draw_cb(lv_event_t *e) {
+	lv_obj_t *row = lv_event_get_target_obj(e);
+	if (lv_obj_has_state(row, WHEEL_CHOSEN)) {
+		ipodmenu_draw_blue(e, lv_obj_get_width(row), lv_obj_get_height(row), true);
+	}
+}
+
+static lv_obj_t *plain_row(const char *text) {
+	lv_obj_t *row = lv_obj_create(list);
+	lv_obj_remove_style_all(row);
+	lv_obj_set_size(row, lv_pct(100), ROW_H);
+	lv_obj_set_scrollable(row, false);
 	lv_obj_set_event_bubble(row, true); // the player sheet drags from here too
-	lv_obj_add_event_cb(row, row_pressed_cb, LV_EVENT_PRESSED, NULL);
-	char *uuid = NULL;
+	lv_obj_add_event_cb(row, row_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+
+	lv_obj_t *label = lv_label_create(row);
+	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+	lv_label_set_text(label, text);
+	lv_obj_set_size(label, (int)config->screen_width - ROW_TEXT_X - ROW_TEXT_RIGHT, lv_font_get_line_height(&font_ipod_row));
+	lv_obj_set_style_text_color(label, lv_color_black(), 0);
+	ipodbar_place(label, &font_ipod_row, ROW_TEXT_X, ROW_TEXT_BASE);
+	return row;
+}
+
+static void add_row(const char *name, long qobuz_id, const char *tidal_uuid) {
+	char *owned = strdup(tidal_uuid && tidal_uuid[0] ? tidal_uuid : name);
+	if (!owned) {
+		return;
+	}
+	lv_obj_t *row = plain_row(name);
+	lv_obj_add_event_cb(row, row_delete_cb, LV_EVENT_DELETE, owned);
+	// An account's playlist has nothing here to rename or delete, so holding it
+	// does nothing: tapping it is the only action.
 	if (qobuz_id > 0) {
-		// An account playlist has no file to delete, so it carries no menu:
-		// tapping it is the only action.
 		lv_obj_add_event_cb(row, qobuz_row_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)qobuz_id);
 	} else if (tidal_uuid && tidal_uuid[0]) {
-		uuid = strdup(tidal_uuid);
-		if (!uuid) {
-			lv_obj_delete(row);
-			free(owned);
-			return NULL;
-		}
-		lv_obj_add_event_cb(row, tidal_row_clicked_cb, LV_EVENT_CLICKED, uuid);
-		lv_obj_add_event_cb(row, row_delete_cb, LV_EVENT_DELETE, uuid);
+		lv_obj_add_event_cb(row, tidal_row_clicked_cb, LV_EVENT_CLICKED, owned);
 	} else {
 		lv_obj_add_event_cb(row, row_clicked_cb, LV_EVENT_CLICKED, owned);
+		lv_obj_add_event_cb(row, row_held_cb, LV_EVENT_LONG_PRESSED, owned);
 	}
-	lv_obj_add_event_cb(row, row_delete_cb, LV_EVENT_DELETE, owned);
-
-	lv_obj_t *icon = lv_image_create(row);
-	lv_image_set_src(icon, glyph);
-	scale_row_icon(icon);
-	lv_obj_add_style(icon, &theme_style_icon, 0);
-	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
-
-	lv_obj_t *texts = lv_obj_create(row);
-	lv_obj_set_flex_grow(texts, 1);
-	lv_obj_set_height(texts, lv_pct(100));
-	lv_obj_set_style_bg_opa(texts, 0, 0);
-	lv_obj_set_style_border_width(texts, 0, 0);
-	lv_obj_set_style_pad_all(texts, 0, 0);
-	lv_obj_set_scrollable(texts, false);
-	lv_obj_set_event_bubble(texts, true);
-	lv_obj_set_flex_flow(texts, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(texts, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-
-	lv_obj_t *name_label = lv_label_create(texts);
-	lv_obj_set_width(name_label, lv_pct(100));
-	lv_obj_set_height(name_label, lv_font_get_line_height(compact_page() ? &font_ui_18 : &font_ui_24));
-	lv_obj_add_style(name_label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(name_label, compact_page() ? &font_ui_18 : &font_ui_24, 0);
-	scrolltext_apply(name_label);
-	scrolltext_set(name_label, name);
-	scrolltext_set_active(name_label, false);
-
-	lv_obj_t *sub = NULL;
-	if (subtitle && subtitle[0]) {
-		sub = lv_label_create(texts);
-		lv_label_set_text(sub, subtitle);
-		lv_obj_add_style(sub, &theme_style_text_dim, 0);
-		lv_obj_set_style_text_font(sub, compact_page() ? &font_ui_14 : &font_ui_16, 0);
-	}
-
-	if (qobuz_id > 0 || uuid) {
-		return sub; // no ellipsis: account playlists cannot be deleted from here
-	}
-
-	// The ellipsis on the right edge, as on every track row.
-	lv_obj_t *menu_btn = lv_btn_create(row);
-	lv_obj_set_size(menu_btn, compact_page() ? 40 : 44, compact_page() ? 40 : 44);
-	lv_obj_set_style_bg_opa(menu_btn, LV_OPA_TRANSP, 0);
-	lv_obj_set_style_border_width(menu_btn, 0, 0);
-	lv_obj_set_style_shadow_width(menu_btn, 0, 0);
-	lv_obj_set_style_pad_all(menu_btn, 0, 0);
-	lv_obj_add_event_cb(menu_btn, menu_btn_cb, LV_EVENT_CLICKED, owned);
-
-	lv_obj_t *dots = lv_image_create(menu_btn);
-	lv_image_set_src(dots, &icon_ellipsis_vertical);
-	scale_row_icon(dots);
-	lv_obj_add_style(dots, &theme_style_icon, 0);
-	lv_obj_set_style_image_recolor_opa(dots, LV_OPA_COVER, 0);
-	lv_obj_center(dots);
-
-	return sub;
 }
 
 // --- account playlists -----------------------------------------------------
@@ -807,13 +747,10 @@ static void tidal_playlists_changed(void) { gui_post(tidal_playlists_ready_async
 
 static bool collect_row_cb(const char *name, void *user) {
 	int *count = user;
-
-	char subtitle[48];
-	int tracks = playlists_count_tracks(name);
-	snprintf(subtitle, sizeof(subtitle), tr(tracks == 1 ? "playlist_track_2" : "playlist_tracks"), tracks);
-	add_row(name, subtitle, &icon_list_music, 0, NULL);
-
 	(*count)++;
+	if (strcmp(name, PLAYLISTS_ON_THE_GO) != 0) {
+		add_row(name, 0, NULL);
+	}
 	return true;
 }
 
@@ -844,7 +781,6 @@ static lv_obj_t *import_heading;
 static lv_obj_t *import_body;	// the scrolling middle: rows, or the report
 static lv_obj_t *import_action; // the button along the bottom
 static lv_obj_t *import_action_label;
-static lv_obj_t *import_btn; // the corner button that opens all this
 
 static playlists_candidate_t import_candidates[IMPORT_MAX_CANDIDATES];
 static bool import_selected[IMPORT_MAX_CANDIDATES];
@@ -1172,7 +1108,6 @@ static void import_layer_hide(void) {
 	if (import_layer) {
 		lv_obj_set_hidden(import_layer, true);
 	}
-	back_btn_hide_on_screen(playlistpage_screen, false);
 	import_generation++;
 	import_count = 0;
 	for (int i = 0; i < IMPORT_MAX_CANDIDATES; i++) {
@@ -1291,7 +1226,6 @@ static void import_btn_cb(lv_event_t *e) {
 	lv_obj_set_hidden(import_layer, false);
 	lv_obj_move_foreground(import_layer);
 	lv_obj_scroll_to_y(import_body, 0, LV_ANIM_OFF);
-	back_btn_hide_on_screen(playlistpage_screen, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -1437,97 +1371,18 @@ static void new_playlist_cb(lv_event_t *e) {
 // page checks, on the way in, whether anything it drew has moved since.
 static unsigned rows_revision;
 
-// The two rows above the playlists themselves: making one, and asking the card
-// for a Smart Mix. The same row drawn twice on purpose -- a second creation
-// path drawn differently would read as a different kind of thing.
-static lv_obj_t *action_row(const char *label_key, const lv_image_dsc_t *glyph, lv_event_cb_t cb) {
-	lv_obj_t *row = lv_btn_create(list);
-	lv_obj_set_size(row, lv_pct(100), page_row_height());
-	lv_obj_add_style(row, &theme_style_card, 0);
-	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(row, ROW_RADIUS, 0);
-	lv_obj_set_style_border_width(row, 0, 0);
-	lv_obj_set_style_shadow_width(row, 0, 0);
-	lv_obj_set_style_pad_hor(row, page_row_pad(), 0);
-	lv_obj_set_style_pad_column(row, page_icon_gap(), 0);
-	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_event_bubble(row, true);
-	lv_obj_add_event_cb(row, cb, LV_EVENT_CLICKED, NULL);
-
-	lv_obj_t *icon = lv_image_create(row);
-	lv_image_set_src(icon, glyph);
-	scale_row_icon(icon);
-	lv_obj_add_style(icon, &theme_style_icon, 0);
-	lv_obj_set_style_image_recolor(icon, theme()->accent, 0);
-	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
-
-	lv_obj_t *label = lv_label_create(row);
-	lv_label_set_text(label, tr(label_key));
-	lv_obj_add_style(label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(label, compact_page() ? &font_ui_18 : &font_ui_24, 0);
-	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-	lv_obj_set_flex_grow(label, 1);
-	lv_obj_set_style_text_color(label, theme()->accent, 0);
-	return row;
-}
-
-// The track a mix would walk from while a playlist is being chosen: the one
-// being added, or the single track of a selection. A set of several has no
-// single seed and gives back an empty path.
-static const char *mix_seed_pending(void) {
-	if (pending_track[0]) {
-		return pending_track;
-	}
-	if (pending_many_count == 1) {
-		return pending_many[0];
-	}
-	return "";
-}
-
-// Whether a mix could be walked from this file at all: a local track, not an
-// episode and not a streamed cache that empties itself. Whether the graph has a
-// place for the track is the graph's to answer, when the row is used.
-static bool mix_seed_usable(const char *path) {
-	return path && path[0] && !podcastcache_is_episode(path) && qobuzcache_track_id(path) == 0 &&
-		   tidalcache_track_id(path) == 0 && !soundcloudcache_is_soundcloud_path(path) && !jellyfincache_owns(path);
-}
-
-// The walk reached a track in the seed picker: build the saved mix from it.
-static void seed_picked_cb(const char *path, void *user) {
-	(void)user;
-	geniusui_create_playlist(path);
-}
-
-static void smartmix_row_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return; // a swipe across the list, not a tap
-	}
-	(void)e;
-	if (picking) {
-		// A track is already in hand: it is the seed, no walk needed.
-		geniusui_create_playlist(mix_seed_pending());
-		return;
-	}
-	// Browsing the playlists there is no track in hand, so the seed is chosen
-	// on the library's own lists -- the records, down to a track.
-	medialist_open_seed(tr("smartmix_pick_seed"), seed_picked_cb, NULL);
+static void action_row(const char *label_key, lv_event_cb_t cb) {
+	lv_obj_add_event_cb(plain_row(tr(label_key)), cb, LV_EVENT_CLICKED, NULL);
 }
 
 static void rebuild_rows(void) {
 	rows_revision = library_revision(LIBRARY_LIST_PLAYLIST);
 	lv_obj_clean(list);
 
-	// The "new playlist" row comes first in both modes: it is the only way the
-	// first playlist can be made.
-	action_row("playlist_new_playlist", &icon_plus, new_playlist_cb);
-
-	// A mix is the second way a playlist can come about. Adding a track, the
-	// seed is that track and the row is offered only when a mix could walk
-	// from it; browsing with no track in hand, the row is always there and the
-	// seed is chosen on the library's own lists.
-	if (!picking || mix_seed_usable(mix_seed_pending())) {
-		action_row("smartmix_create", &icon_files_playlist, smartmix_row_cb);
+	// Choosing where a track goes, a new playlist is the first answer; on the page
+	// itself the playlists come first and what makes more of them after.
+	if (picking) {
+		action_row("playlist_new_playlist", new_playlist_cb);
 	}
 
 	int count = 0;
@@ -1535,10 +1390,7 @@ static void rebuild_rows(void) {
 		qobuz_playlist_t got[QOBUZSYNC_PLAYLISTS_MAX];
 		int total = qobuzsync_playlists(got, QOBUZSYNC_PLAYLISTS_MAX);
 		for (int i = 0; i < total; i++) {
-			char subtitle[48];
-			snprintf(subtitle, sizeof(subtitle), tr(got[i].track_count == 1 ? "playlist_track_2" : "playlist_tracks"),
-					 got[i].track_count);
-			add_row(got[i].name, subtitle, &icon_list_music, got[i].id, NULL);
+			add_row(got[i].name, got[i].id, NULL);
 			count++;
 		}
 		// Nothing has arrived yet: ask for it, and the callback calls this
@@ -1551,10 +1403,7 @@ static void rebuild_rows(void) {
 		if (got) {
 			int total = tidalsync_playlists(got, TIDALSYNC_PLAYLISTS_MAX);
 			for (int i = 0; i < total; i++) {
-				char subtitle[48];
-				snprintf(subtitle, sizeof(subtitle), tr(got[i].track_count == 1 ? "playlist_track_2" : "playlist_tracks"),
-						 got[i].track_count);
-				add_row(got[i].name, subtitle, &icon_list_music, 0, got[i].id);
+				add_row(got[i].name, 0, got[i].id);
 				count++;
 			}
 			free(got);
@@ -1564,6 +1413,15 @@ static void rebuild_rows(void) {
 		}
 	} else {
 		playlists_for_each(collect_row_cb, &count);
+		// The one made on the player comes last, as it did.
+		if (playlists_exists(PLAYLISTS_ON_THE_GO)) {
+			add_row(PLAYLISTS_ON_THE_GO, 0, NULL);
+		}
+	}
+
+	if (!picking) {
+		action_row("playlist_new_playlist", new_playlist_cb);
+		action_row("playlist_import_playlists", import_btn_cb);
 	}
 
 	if (count == 0) {
@@ -1579,12 +1437,11 @@ static void rebuild_rows(void) {
 				}
 			}
 		}
-		// Sits inside the list so it scrolls with the two action rows above
-		// it, instead of being pinned behind them.
+		// Inside the list, under the rows there are.
 		lv_obj_t *note = lv_label_create(list);
 		lv_label_set_text(note, note_text);
-		lv_obj_add_style(note, &theme_style_text_dim, 0);
-		lv_obj_set_style_text_font(note, compact_page() ? &font_ui_16 : &font_ui_24, 0);
+		lv_obj_set_style_text_color(note, lv_color_hex(0x5a5f66), 0);
+		lv_obj_set_style_text_font(note, &font_ipod_artist, 0);
 		lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
 		lv_obj_set_width(note, lv_pct(100));
 		lv_obj_set_style_pad_hor(note, 8, 0);
@@ -1599,10 +1456,9 @@ void playlistpage_open(void) {
 	pending_many_free();
 	pending_qobuz_id = 0;
 	pending_tidal_id = 0;
-	lv_label_set_text(title_label, tr("playlists"));
+	ipodbar_set_title(playlistpage_screen, tr("playlists"));
 	name_layer_hide();
 	import_layer_hide();
-	lv_obj_set_hidden(import_btn, false);
 	rebuild_rows();
 	switch_screen(playlistpage_screen);
 }
@@ -1619,15 +1475,11 @@ void playlistpage_add_track(const char *track_path) {
 	// The title states where the track is about to be written: an account or
 	// the card. The two caches live in different directories, so at most one of
 	// the two ids can be non-zero.
-	lv_label_set_text(title_label, pending_qobuz_id > 0   ? tr("playlist_qobuz_playlist")
+	ipodbar_set_title(playlistpage_screen, pending_qobuz_id > 0   ? tr("playlist_qobuz_playlist")
 						   : pending_tidal_id > 0 ? tr("playlist_tidal_playlist")
 												  : tr("playlist_add_to_playlist_2"));
 	name_layer_hide();
 	import_layer_hide();
-	// While the page is choosing where a track goes it is not somewhere to
-	// import from: the corner button would open a dialog over a half-finished
-	// action.
-	lv_obj_set_hidden(import_btn, true);
 	if (pending_tidal_id > 0) {
 		tidalsync_playlists_refresh(tidal_playlists_changed);
 	}
@@ -1657,10 +1509,9 @@ void playlistpage_add_tracks(const char *const *paths, int count) {
 	pending_track[0] = '\0';
 	pending_qobuz_id = 0;
 	pending_tidal_id = 0;
-	lv_label_set_text(title_label, tr("playlist_add_to_playlist_2"));
+	ipodbar_set_title(playlistpage_screen, tr("playlist_add_to_playlist_2"));
 	name_layer_hide();
 	import_layer_hide();
-	lv_obj_set_hidden(import_btn, true);
 	rebuild_rows();
 	switch_screen(playlistpage_screen);
 }
@@ -1676,24 +1527,10 @@ void playlistpage_init(gui_config_t *cfg) {
 	config = cfg;
 
 	playlistpage_screen = lv_obj_create(NULL);
-	lv_obj_add_style(playlistpage_screen, &theme_style_screen, 0);
-	title_label = settingsrow_title(playlistpage_screen, cfg, "playlists");
-
-	int content_top = settingsrow_content_top(cfg);
-
-	list = lv_obj_create(playlistpage_screen);
-	lv_obj_set_size(list, cfg->screen_width, cfg->screen_height - content_top);
-	lv_obj_align(list, LV_ALIGN_TOP_LEFT, 0, content_top);
-	lv_obj_set_style_bg_opa(list, 0, 0);
-	lv_obj_set_style_border_width(list, 0, 0);
-	lv_obj_set_style_radius(list, 0, 0);
-	lv_obj_set_style_pad_hor(list, cfg->padding, 0);
-	lv_obj_set_style_pad_bottom(list, compact_page() ? cfg->padding : 12, 0);
-	lv_obj_set_style_pad_gap(list, page_row_gap(), 0);
-	lv_obj_set_scroll_dir(list, LV_DIR_VER);
-	lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
+	list = ipodmenu_plain_page(playlistpage_screen, "playlists");
+	ipodmenu_scrollbar(list);
 	lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_event_bubble(list, true);
+	int content_top = settingsrow_content_top(cfg);
 
 	// --- the naming dialog: a full-screen layer with the field at the top and
 	// the shared keyboard at the bottom, matching the search page.
@@ -1712,9 +1549,7 @@ void playlistpage_init(gui_config_t *cfg) {
 	lv_label_set_text(heading, tr("playlist_name"));
 	lv_obj_add_style(heading, &theme_style_text, 0);
 	lv_obj_set_style_text_font(heading, &font_ui_24, 0);
-	// Offset clear of the floating back chevron, which sits on top of this
-	// layer; the same offset every page title uses.
-	lv_obj_align(heading, LV_ALIGN_TOP_LEFT, cfg->padding + settingsrow_corner_button_size(cfg) + (compact_page() ? 6 : 14),
+	lv_obj_align(heading, LV_ALIGN_TOP_LEFT, cfg->padding,
 			 cfg->padding + cfg->top_bar_height + (compact_page() ? 6 : 10));
 
 	lv_obj_t *cancel = lv_btn_create(name_layer);
@@ -1747,22 +1582,6 @@ void playlistpage_init(gui_config_t *cfg) {
 	keyboard_style_caret(name_field);
 
 	name_keyboard = keyboard_create(name_layer, cfg->screen_width, cfg->screen_width < 320 ? 144 : 316, name_field, NULL, "ok", name_accept_cb, NULL);
-
-	// --- the import button, in the title row's corner ------------------------
-	import_btn = lv_btn_create(playlistpage_screen);
-	settingsrow_place_corner_button(import_btn, cfg, 0);
-	lv_obj_set_style_bg_opa(import_btn, LV_OPA_TRANSP, 0);
-	lv_obj_set_style_border_width(import_btn, 0, 0);
-	lv_obj_set_style_shadow_width(import_btn, 0, 0);
-	lv_obj_set_style_pad_all(import_btn, 0, 0);
-	lv_obj_add_event_cb(import_btn, import_btn_cb, LV_EVENT_CLICKED, NULL);
-
-	lv_obj_t *import_glyph = lv_image_create(import_btn);
-	lv_image_set_src(import_glyph, &icon_import);
-	lv_obj_add_style(import_glyph, &theme_style_icon, 0);
-	lv_obj_set_style_image_recolor_opa(import_glyph, LV_OPA_COVER, 0);
-	settingsrow_scale_corner_icon(import_glyph, cfg);
-	lv_obj_center(import_glyph);
 
 	// --- the import dialog: the same full-screen layer shape as the naming one
 	import_layer = lv_obj_create(playlistpage_screen);
@@ -1830,6 +1649,5 @@ void playlistpage_init(gui_config_t *cfg) {
 	lv_obj_set_flex_flow(import_body, LV_FLEX_FLOW_COLUMN);
 
 	lv_obj_add_event_cb(playlistpage_screen, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
-	switcher_attach_back_gesture(playlistpage_screen);
-	player_sheet_attach_drag(playlistpage_screen, true);
+	player_sheet_attach_drag(list, true);
 }

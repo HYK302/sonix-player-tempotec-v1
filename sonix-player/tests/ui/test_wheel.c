@@ -1,6 +1,6 @@
 // The keys as the iPod's wheel (wheel.c) on the real library lists: one row at a
-// time to the end of two hundred and back, always in sight, as a plain list and
-// as a grid, though only a dozen row objects stand behind them.
+// time to the end of two hundred and back, always in sight, songs and records,
+// though only a dozen row objects stand behind them.
 #define main albumgrid_main
 #include "test_albumgrid_ui.c"
 #undef main
@@ -8,8 +8,6 @@
 #include "src/gui/shell/wheel.h"
 
 #define ROWS 200
-
-bool player_sheet_is_open(void) { return false; }
 
 static void run_for(int ms) {
 	for (; ms > 0; ms -= 20) {
@@ -70,13 +68,12 @@ int main(void) {
 	medialist_init(&cfg);
 	wheel_init();
 
-	for (int grid = 0; grid < 2; grid++) {
-		medialist_set_album_grid(grid);
-		medialist_open("albums", LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL);
+	for (int songs = 0; songs < 2; songs++) {
+		medialist_open("all", songs ? LIBRARY_LIST_TRACKS : LIBRARY_LIST_ALBUMS, LIBRARY_FILTER_NONE, NULL);
 		wheel_page_shown(lv_screen_active(), true);
 		run_for(300);
 		int at = chosen_row();
-		assert(grid || at == 1);
+		assert(at == 1);
 		for (; at < ROWS; at++) {
 			turn(true);
 			assert(chosen_row() == at + 1);
@@ -96,6 +93,15 @@ int main(void) {
 		}
 		assert(chosen_row() > 60);
 	}
+
+	// Opened from Now Playing it begins on the song that is on.
+	snprintf(playing_file, sizeof(playing_file), "/music/artist/album_120/01.flac");
+	medialist_open_at_playing("all", LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE, NULL);
+	wheel_page_shown(lv_screen_active(), true);
+	run_for(300);
+	assert(chosen_row() == 120);
+	turn(true);
+	assert(chosen_row() == 121);
 
 	wheel_exempt(lv_screen_active());
 	assert(!wheel_turn(true) && !wheel_select() && !wheel_chosen());

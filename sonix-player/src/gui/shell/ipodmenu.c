@@ -24,11 +24,10 @@
 #define CHEVRON_RGB 0xebfafc
 #define VALUE_INK lv_color_hex(0x2a62a0)
 
-// The blue bar: eighteen shades from top to bottom.
-#define SHADES 18
-static const uint32_t BLUE[SHADES] = {0x96afc9, 0x729bc9, 0x6e9dd4, 0x6d9ad0, 0x6a95cd, 0x6691cf,
-									  0x648dcc, 0x6288c9, 0x6084ca, 0x5c80c7, 0x597bc5, 0x5779c3,
-									  0x5474c1, 0x5371c2, 0x516fc1, 0x4f6cc0, 0x4c6abd, 0x4b6bac};
+// The blue bar from top to bottom, off a film of the original.
+#define SHADES 16
+static const uint32_t BLUE[SHADES] = {0x24a2c2, 0x14a5cd, 0x12a6d6, 0x12a1d6, 0x1497d3, 0x1592d0, 0x168fd2, 0x168bd1,
+									  0x1486cc, 0x0f81c6, 0x0e80c6, 0x0d7cc4, 0x0f78c0, 0x1272bc, 0x146cb2, 0x1a64a8};
 
 typedef struct {
 	lv_obj_t *obj;

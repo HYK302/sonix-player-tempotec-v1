@@ -27,7 +27,6 @@
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/settings/appearance.h"
 #include "src/gui/settings/batteryprofilepage.h"
-#include "src/gui/settings/ccsettings.h"
 #include "src/gui/settings/devoptions.h"
 #include "src/gui/settings/fwupdate.h"
 #include "src/gui/settings/kblayoutpage.h"
@@ -46,7 +45,6 @@
 #include "src/gui/shell/easteregg.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/keyboard.h"
-#include "src/gui/shell/quickpanel.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
@@ -82,7 +80,6 @@ static void init_fonts(void) {
 }
 
 lv_obj_t *appearance_screen;
-lv_obj_t *ccsettings_screen;
 lv_obj_t *devoptions_screen;
 lv_obj_t *language_screen;
 lv_obj_t *plugins_screen;
@@ -162,13 +159,6 @@ void topbar_refresh_volume(int percent) { (void)percent; }
 int get_volume_percent(void) { return 50; }
 bool display_rotation_supported(void) { return false; }
 void display_set_rotated(bool rotated) { (void)rotated; }
-
-bool quickpanel_both_sliders(void) { return false; }
-void quickpanel_set_both_sliders(bool both) { (void)both; }
-quickpanel_level_target_t quickpanel_level_target(void) { return QP_LEVEL_BRIGHTNESS; }
-void quickpanel_set_level_target(quickpanel_level_target_t target) { (void)target; }
-quickpanel_level_pair_t quickpanel_level_pair(void) { return QP_LEVEL_PAIR_BRIGHTNESS_VOLUME; }
-void quickpanel_set_level_pair(quickpanel_level_pair_t pair) { (void)pair; }
 
 bool volumereadout_enabled(void) { return false; }
 void volumereadout_set_enabled(bool on) { (void)on; }
@@ -315,7 +305,6 @@ int main(int argc, char **argv) {
 	gui_config_t cfg = {bp_screen_w(), bp_screen_h(), bp_padding(), bp_status_bar_h(), dir};
 
 	appearance_screen = lv_obj_create(NULL);
-	ccsettings_screen = lv_obj_create(NULL);
 	devoptions_screen = lv_obj_create(NULL);
 	language_screen = lv_obj_create(NULL);
 	plugins_screen = lv_obj_create(NULL);

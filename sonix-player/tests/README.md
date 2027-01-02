@@ -43,7 +43,7 @@ make -C sonix-player/tests tapedeck tools-ui
 make -C sonix-player/tests tagwrite
 make -C sonix-player/tests artsearch
 make -C sonix-player/tests tagdate
-make -C sonix-player/tests genius
+make -C sonix-player/tests albumgrid-ui wheel-ui playermenu-ui
 make -C sonix-player/tests mostplayed
 make -C sonix-player/tests playback-state
 make -C sonix-player/tests podcastplayed
@@ -698,7 +698,7 @@ real sheet rather than rejected as a missing filename, and that the track
 position, ordered queue and album name survive closing and reopening the
 database. With an indexed track and **Detect changes** explicitly off, it also
 checks that `library_card_returned()` starts no worker and emits no update
-notification. Unrelated codec and Smart Mix entry points are stubbed; no audio
+notification. Unrelated codec entry points are stubbed; no audio
 or card scan is needed.
 
 ## Heard podcast episodes, against the real database
@@ -891,45 +891,6 @@ structure, with filler where the picture data would be.
   them. It avoids the picture already up while there is another, and falls
   back to it when it is the only one. Twenty `._` files beside one picture
   never make it miss.
-
-## Smart Mix sizes
-
-`make -C sonix-player/tests genius` links the real mix generator to a synthetic
-memory-only similarity graph. It checks every popup size (10, 15, 20, 25, 30),
-the seed counting toward the requested size, unique independently owned output
-paths, invalid sizes, missing seeds, cancellation/card invalidation, shorter
-mixes when candidates run out, and failure when only the seed is available.
-No LVGL, database or card is required.
-
-## Smart Mix on large libraries
-
-`make -C sonix-player/tests geniuslarge` links the real builder, the real reader
-and the real mix generator to a synthetic index and a temporary "card" directory
-under `/tmp`. Only the library lookups are stubbed (`library_read_tags`,
-`library_get_indexed`, `library_revision`); the staging database, the BLOB and
-the atomic rename are the production ones, and so is the SQLite copy the tests
-build.
-
-Cases:
-
-- **25,000 and 50,000 tracks**: the build publishes instead of reporting
-  `GENIUSBUILD_LIMIT`, the decoded snapshot stays inside
-  `GENIUSDB_MAX_SNAPSHOT_BYTES`, and a 30-track mix comes back from the middle
-  of the library with no repeats (this is what caught the walker offering the
-  seed again through a mutual edge).
-- **One genre for the whole library** (20,000 tracks): the largest cluster the
-  ranking can meet, which must finish in bounded time rather than be scanned
-  whole for every seed.
-- **Unchanged and changed input**: a second build of the same tags reports
-  `GENIUSBUILD_CURRENT` without rewriting, and a changed tag rebuilds.
-- **Caps**: one row past `GENIUSBUILD_MAX_TRACKS`, and a path pool over
-  `GENIUSBUILD_MAX_TEXT_BYTES`, each report `GENIUSBUILD_LIMIT` and leave any
-  previous graph in place.
-
-It prints the build time, retained peak, blob and snapshot size per case; the
-numbers in `PATCHES.md` come from this run. The times are host times, not V1
-times. A case may also be run alone with an argument (`./.build/test_geniuslarge 2`
-for 50,000 tracks), and the suite takes a few seconds.
 
 ## TempoTec base version in About
 

@@ -19,8 +19,6 @@
 #include "src/system/decode/apedec.h"
 #include "src/system/decode/mp4.h"
 #include "src/system/library/cue.h"
-#include "src/system/library/geniusbuild.h"
-#include "src/system/library/geniusdb.h"
 #include "src/system/library/library.h"
 #include "src/system/library/metadata.h"
 #include "src/system/playback/playlist.h"
@@ -90,23 +88,6 @@ void metadata_read(const char *filepath, song_metadata_t *out) {
 		memset(out, 0, sizeof(*out));
 	}
 }
-
-geniusbuild_result_t geniusbuild_run(const char *path, const atomic_bool *cancel, geniusbuild_progress_cb progress,
-									 void *user) {
-	(void)path;
-	(void)cancel;
-	(void)progress;
-	(void)user;
-	return GENIUSBUILD_CURRENT;
-}
-
-bool geniusdb_open(const char *path) {
-	(void)path;
-	return true;
-}
-
-void geniusdb_close(void) {}
-bool geniusdb_available(void) { return true; }
 
 static int update_events;
 
