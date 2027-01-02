@@ -162,6 +162,7 @@
 - **Vinyl layout** - a thin white rounded border around the sleeve, with a static black record peeking out below it and a compact deck (names, seek bar and transport) underneath. The record's exposed lower arc has clean 2 px concentric grooves in lifted greys and a slightly larger centre label peeking below the sleeve; its small pressing mark matches the reference: a thin rounded stroke leaning down to the right in the exposed lower arc. The exposed record ends above the deck with a clear gap, so it never overlaps the text, seek bar or buttons. The record is drawn once per layout/theme change rather than animated, to keep redraws and battery use down. The V1's 240×320 panel only.
 - **Sticker layout** - a pop-art neon arrangement on a deep violet-black ground (`#080510`): the rounded sleeve wears a straight hot-pink border (`#ff2b93`) and a outer cyan border (`#18e0f8`) over a counter-tilted (`-6°`) double neon frame, with four corner stickers (tilted yellow queue badge at top-left, tilted cyan format badge at top-right, pink shuffle/repeat disc at bottom-left, and golden-yellow favourite heart disc at bottom-right). Below the sleeve, the track title sits on a tilted hot-pink tape strip (`-2.5°`), the artist on a counter-tilted bright-yellow tape strip (`+2.0°`), the album title on a cyan line underneath, and the seek bar inline between the two cyan clocks (hot-pink played fill, yellow knob, dark-purple track) above the ringed hot-pink/yellow play button. The V1's 240×320 panel only.
 - **Player layout** - Standard, Waveform, Alternative, Immersive, Poster, Album Art Max, Vinyl or Sticker, in Settings → Music → Display options; the choice is remembered across restarts.
+- **iPod page** - what Now Playing looks like, after the 4th generation nano: a dark glossy title bar with Wi-Fi and Bluetooth at its left, the play mark and the battery at its right, the artwork edge to edge below it, and a dark panel with the title, the artist and a flat bar between the time played and the time left. The bar is dragged to seek. **Tap the panel** for favourite, repeat and the menu, which leave again after six seconds; **tap the title bar** or swipe to go back. Taps, holds and swipes on the artwork work as in the other layouts. It is the only arrangement: the layouts above and the options that dress them (player layout, album art shape, badge, tint, play button, recording year, status bar) are no longer offered in Display options. The quality badge and the A-B marks are not shown on it. The V1's 240×320 panel only. Sizes, colours and type are measured off a photograph of the original, and set in TeX Gyre Heros, a free face with Helvetica's measures.
 - **Album Art Max background blur** - independently toggle the blurred artwork behind the uncovered header and footer bands in the same Display options page. It defaults to the existing theme behavior (on except in OLED) and can be enabled or disabled on any theme.
 - **Tint controls from album art** - optional, off by default, in the same Display options: the play/pause button and the played part of the progress bar take the main colour of the playing track's artwork, in every layout, while previous and next keep their colour. The colour is the one already worked out from the decoded artwork, so nothing extra is decoded and playback is untouched; a track with no artwork keeps the theme's colours.
 - **Legacy play button** - optional, off by default, in the same Display options: the play/pause button sits on a filled circle as big as the button, as it did in the original player, instead of standing as a bare glyph. The circle is white over artwork and in the dark palettes and the palette's grey on the light page, with the glyph in the accent. Where the accent would wash out on it - a yellow, lime or green accent, Tokyo Night's violet, OLED's white - the circle takes the accent and the glyph turns black (or white where that reads better), and Amber on Black and OLED always fill it with their colour. With album-derived tint (including Waveform), the circle stays white and the glyph takes the album colour, even if the tint is pale. A finger on it darkens it.
@@ -351,20 +352,45 @@ a self-signed certificate), and HLS.
 
 ## Stream
 
-**Stream** takes the place of **Audiobooks** on the main menu: a short list of live stations built into
-the player, one press to listen. Without Wi-Fi the page leads to its settings instead.
+**Stream** takes the place of **Audiobooks** on the main menu: 63 live stations built into the player, in 26
+genres. The first page lists the genres, a genre leads to its stations, and one press on a station starts it.
+Without Wi-Fi both pages lead to its settings instead.
 
-- **Classical** - The Classical Station (WCPE), MP3 at 128 kbps.
-- **Jazz** - Jazz24 (KNKX), MP3 at 128 kbps.
-- **Rock & Pop** - Radio Paradise, Main Mix, MP3 at 192 kbps. Rock at the centre, with electronica and world music between.
-- **Soul & Funk** - SomaFM Seven Inch Soul, MP3 at 128 kbps.
-- **Chillout** - SomaFM Groove Salad (ambient, downtempo), MP3 at 128 kbps.
-- **Lo-fi** - FluxFM ChillHop (instrumental lo-fi beats), MP3 at 320 kbps. FluxFM may open a stream with a short advertisement.
-- **Ambient** - SomaFM Drone Zone, MP3 at 128 kbps.
+- **Eclectic** - Radio Paradise Main (FLAC), Radio Paradise Mellow (FLAC), Radio Calico, FIP Main, Naim Radio (FLAC), Linn Radio.
+- **Rock** - Radio Paradise Rock (FLAC), FIP Rock, Classic Rock Florida HD.
+- **Indie** - BAGeL Radio, SomaFM Indie Pop Rocks.
+- **Progressive** - Delicious Agony Prog Rock, Morow Prog Rock, Progzilla Radio.
+- **Metal** - SomaFM Metal Detector, FIP Metal.
+- **70s** - SomaFM Left Coast 70s.
+- **80s** - SomaFM Underground 80s, 181.FM Awesome 80s.
+- **90s** - 181.FM Star 90s.
+- **Jazz** - Naim Jazz (FLAC), Linn Jazz, FIP Jazz, TSF Jazz Paris, WRTI 90.1 Jazz.
+- **Fusion** - SomaFM Sonic Universe.
+- **Blues** - 1.FM Absolute Blues Hits, BluesWave Radio.
+- **Soul** - FIP Groove, SomaFM Seven Inch Soul, Luxfunk Radio.
+- **R&B** - 181.FM Classic R&B, 181.FM True R&B.
+- **Classical** - Naim Classical (FLAC), Linn Classical, France Musique, WCPE The Classical Station, WRTI 90.1 Classical.
+- **Ambient** - SomaFM Groove Salad, SomaFM Drone Zone, SomaFM Deep Space One.
+- **Lo-fi** - CLIAMP Lofi.
+- **Electronic** - SomaFM Beat Blender, SomaFM cliqhop IDM, Nightride FM Synthwave, FIP Electro, SomaFM The Trip.
+- **Dance** - 181.FM Energy 98.
+- **Reggae** - SomaFM Heavyweight Reggae, FIP Reggae.
+- **Folk** - SomaFM Folk Forward, SomaFM Boot Liquor, SomaFM ThistleRadio.
+- **Country** - 181.FM Kickin' Country, 181.FM Real Country.
+- **Hip-Hop** - FIP Hip-Hop, 181.FM The Beat.
+- **Pop** - FIP Pop, 181.FM Power 181.
+- **Latin** - Latina Salsa.
+- **World** - FIP Monde, SomaFM Suburbs of Goa.
+- **Lounge** - SomaFM Illinois Street Lounge.
+
+The stations marked FLAC are lossless (16-bit, 44.1 kHz) and take several times the data of the others, which
+are MP3 at 128 to 320 kbps.
+
 - SomaFM offers its links for individual, personal use only.
-- The stations are brought to one loudness (-17 LUFS, each measured over 20 minutes) by a fixed gain per station.
+- The stations are brought to one loudness by a fixed gain per station, by forty minutes of each: -18 LUFS, the level ReplayGain gives the music on the card. A station that is raised has its peaks turned down rather than clipped. Songs of one station can still differ from each other.
+- The song on air is shown when the station names it. FIP, France Musique and Radio Paradise leave it out of the stream, so it is asked of their own web services while they play. Naim, TSF Jazz and WRTI were not seen to name theirs.
 - Play/pause stops the station and connects again. A live broadcast has no position to go back to.
-- More stations are one line each in `STATIONS`, in `src/gui/streaming/streampage.c`.
+- More stations are one line each in `STATIONS`, in `src/gui/streaming/streampage.c`. The stations of a genre stand together, and a new genre needs nothing but its name.
 - The audiobook pages have no way in from the menus in this build. Their code is still in the source.
 
 ## Time
@@ -386,10 +412,11 @@ the player, one press to listen. Without Wi-Fi the page leads to its settings in
   is only the card.
 - **Standby** - the player wakes itself for the next alarm or the end of the timer. While a timer runs
   or an alarm is on, automatic power-off waits. An alarm cannot ring once the player is switched off.
-- **Clock while charging** - with the cable in, an analogue clock with a gliding second hand comes up
+- **Clock while charging** - with the cable in, a clock with the seven-segment digits of an LED display comes up
   when the screen would have switched off. It lies on its side, for a player standing with its port to the
-  right, at the usual brightness, all of it in the accent of the theme. The dial is that of a classic wall
-  clock: square-ended hands, the hours 1 to 12 inside and 13 to 24 around them. The date, the battery, an alarm due within a day and the weather stand around it.
+  right, at the usual brightness, all of it in the accent of the theme. Hours and minutes are
+  large, the seconds small beside them, the unlit segments faintly visible, and the colon blinks; 12 or 24 hours as set
+  in the clock settings. The date, the battery, an alarm due within a day and the weather stand around it.
   The weather is that of the place chosen in **More → Weather**, over Wi-Fi; without news for an hour it goes.
   A touch goes to the lock screen, or straight to the page underneath when the screensaver is off; the power button and pulling the cable switch the screen off.
   An alarm rings over it. The switch is in **Settings → Screen**, on by default.
@@ -399,8 +426,9 @@ the player, one press to listen. Without Wi-Fi the page leads to its settings in
 
 ## Weather
 
-**More → Weather** shows the weather now and for five days for one place: temperature in °C, what it feels
-like, humidity, wind, and each day's lowest, highest and chance of rain.
+**More → Weather** shows the weather for one place: now, with the temperature in °C, today's lowest and
+highest, what it feels like, humidity and wind; hour by hour for the next 24 hours, in a strip that moves
+sideways under the finger; and the four days after today with their lowest, highest and chance of rain.
 
 - **Choosing the place** - the first visit asks for it, and the magnifier in the corner changes it. Type a
   town's name in Latin letters and pick it from the list. It is remembered.
@@ -621,7 +649,10 @@ like, humidity, wind, and each day's lowest, highest and chance of rain.
 
 ## Settings
 
-- **Appearance** - dark and light, plus the V1 palettes Tokyo Night, Amber on Black and OLED (true black with no grey cards, white as its accent, and a main menu without the title and tagline); twelve accent colors, clock position, a dynamic tint that borrows the accent's hue for backgrounds and cards, a toggle to show/hide the battery percentage, and **rounded screen corners** (off by default). While they are on, a slider under the switch sets how round: 2 to 20 px in steps of 2, so the shell can read as boxy as the V1 does in the hand. It starts at 16 px, sized to the 2" 240×320 panel's glass, which is what the corners always were; the choice is kept while the corners are off.
+- **iPod home** - the home screen is the nano's main menu: Music, Videos, Photos, Radio (where the original has Podcasts), Extras, Settings, Shuffle Songs, and Now Playing while something is loaded. The preview panel under it is not there. Time is in Extras, Wireless in Settings. **Videos** and **Photos** list what is in the card's `Videos` (or `Video`, `Movies`) and `Photos` (or `Pictures`, `DCIM`) folders: MPEG-1/2 video, and JPEG and PNG pictures. **Shuffle Songs** plays the whole library in a random order.
+- **Keys as the wheel** - with the screen on, volume up and down move the blue bar through a menu or a list, faster the longer they are held, and Play selects; **Play held** goes back. On Now Playing, the lock screen, the clock, the control centre, Cover Flow, the games and the e-book reader, and with the screen off, they are the volume and play/pause. Previous and next always change the track, and the headphone remote always plays, pauses and sets the volume. Touch works throughout as before. A double click of Play that is set to Back gives way to the hold, so that a press never waits for a second one.
+- **One look** - the interface always wears the iPod theme: black on white with a blue bar, and the iPod page for Now Playing. Settings → Appearance offers no themes, custom theme files, accent colours or tint; a choice saved by an earlier version is kept in the config and not read. The entries below that describe other themes apply to the code they share, not to anything that can be chosen.
+- **Appearance** - dark and light, plus the V1 palettes Tokyo Night, Amber on Black and OLED (true black with no grey cards, white as its accent, and a main menu without the title and tagline), and iPod (black on white with a blue bar, and a Now Playing page of its own); twelve accent colors, clock position, a dynamic tint that borrows the accent's hue for backgrounds and cards, a toggle to show/hide the battery percentage, and **rounded screen corners** (off by default). While they are on, a slider under the switch sets how round: 2 to 20 px in steps of 2, so the shell can read as boxy as the V1 does in the hand. It starts at 16 px, sized to the 2" 240×320 panel's glass, which is what the corners always were; the choice is kept while the corners are off.
 - **Appearance → Browse on home screen** - replaces the Music tile with Browse, opening the card’s file browser at its last browsed folder and scroll position. On first use it opens the remembered local track’s folder when **Remember track** is enabled, otherwise `Music` (or the card root if it is absent). Missing folders fall back safely. The chevron and the root button still walk up to the rest of the card. Off by default; Music remains available when switched off.
 - **Appearance → Show Books on home screen** - replaces the Stream tile with Books, opening the EPUB shelf directly from home. Off by default. Switched on, the two swap places in **More** as well: its Books row becomes Stream, so both stay one tap away and neither is listed twice.
 - **Appearance → Main menu icons only** - optionally hide the six main-menu tile labels and show larger, centered icons. Dedicated native-pixel art avoids stretching small toolbar glyphs or repeatedly filtering the colored illustrations. Applies immediately in every theme and is saved across restarts; other menus, the status bar and the now-playing strip are unchanged. Off by default.
