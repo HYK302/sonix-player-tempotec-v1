@@ -307,6 +307,27 @@ static void test_replaygain_q15(void) {
 	replaygain_apply_q15_s16(s16, 2, 2, 16384);
 	CHECK(abs(s16[0] - 5000) <= 1 && abs(s16[1] + 5000) <= 1);
 
+	// A station raised above unity: exact while there is room, a peak turned down
+	// rather than cut off, and the level back within a second or so of it.
+	static int16_t live[44100 * 2 * 2];
+	const int second = 44100, twice = 65536;
+	for (int i = 0; i < 2 * second; i++) {
+		live[2 * i] = i >= 1000 && i < 1100 ? 30000 : 8000;
+		live[2 * i + 1] = i >= 1000 && i < 1100 ? -15000 : -4000;
+	}
+	float held = 1.0f;
+	for (int i = 0; i < 2 * second; i += 500) { // in pieces, as they are decoded
+		int n = 2 * second - i < 500 ? 2 * second - i : 500;
+		replaygain_raise_q15_s16(live + 2 * i, n, second, twice, &held);
+	}
+	CHECK(live[0] == 16000 && live[1] == -8000);
+	CHECK(abs(live[2 * 1050] - 32000) <= 2 && abs(live[2 * 1050 + 1] + 16000) <= 2);
+	CHECK(live[2 * 1200] < 9000 && live[2 * (1100 + second)] > 15500 && live[2 * (2 * second - 1)] > 15900);
+	int16_t down[2] = {10000, -32768};
+	held = 1.0f;
+	replaygain_raise_q15_s16(down, 1, second, 16384, &held);
+	CHECK(down[0] == 5000 && down[1] == -16384 && held == 1.0f);
+
 	replaygain_set_mode(REPLAYGAIN_OFF);
 }
 

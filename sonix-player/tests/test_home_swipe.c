@@ -48,6 +48,7 @@ bool gui_popups_open(void) { return false; }
 void libraryscan_begin(void) {}
 void music_notify_main_menu_reset(void) {}
 bool player_sheet_is_open(void) { return false; }
+bool player_hides_chevron(void) { return false; }
 void player_sheet_open(bool animate) { (void)animate; }
 void player_sheet_close(bool animate) { (void)animate; }
 // switcher.c's back button steps the lyrics back first; no lyrics here.

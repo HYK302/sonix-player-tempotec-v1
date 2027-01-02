@@ -1,10 +1,11 @@
-// The Stream page, pressed as a finger would: a station started, shown again
+// The Stream pages, pressed as a finger would: every genre opened and every
+// station in it started. A station started, shown again
 // without a new connection, resumed after a stop, and the way to the Wi-Fi
 // settings while there is no network. Every theme and every language.
 //
 //     test_streampage <language dir> [prefix for .ppm screenshots]
 //
-// Real: streampage.c, the rows, theme, icons and translations.
+// Real: streampage.c with its list, the rows, theme, icons and translations.
 // Fake: the radio, the Wi-Fi and page navigation.
 
 #include <assert.h>
@@ -19,7 +20,7 @@
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
-#include "src/gui/streaming/streampage.h"
+#include "src/gui/streaming/streampage.c"
 #include "src/gui/wireless/wifisettings.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
@@ -125,22 +126,16 @@ static lv_obj_t *seen(lv_obj_t *root, const char *text) {
 	}
 	return NULL;
 }
-static void press(const char *tag) {
-	lv_obj_t *label = seen(stream_screen, tr(tag));
+static void press(const char *tag) { // on the page that is up
+	lv_obj_t *label = seen(lv_screen_active(), tr(tag));
+	if (!label) {
+		fprintf(stderr, "\"%s\" is not there; the rows say", tag);
+		for (int i = 0; i < genres[open_genre].count; i++) fprintf(stderr, " \"%s\"", lv_label_get_text(settingsrow_name_label(station_rows[i])));
+		shot("missing");
+	}
 	assert(label);
 	lv_obj_send_event(lv_obj_get_parent(label), LV_EVENT_CLICKED, NULL);
 }
-
-static const char *const ROWS[][2] = {
-	{"eq_classical", "The Classical Station"},
-	{"eq_jazz", "Jazz24"},
-	{"stream_rock_pop", "Radio Paradise"},
-	{"stream_soul_funk", "SomaFM Seven Inch Soul"},
-	{"stream_chillout", "SomaFM Groove Salad"},
-	{"stream_lo_fi", "FluxFM ChillHop"},
-	{"stream_ambient", "SomaFM Drone Zone"},
-};
-#define ROW_COUNT ((int)(sizeof(ROWS) / sizeof(ROWS[0])))
 
 int main(int argc, char **argv) {
 	assert(argc > 1);
@@ -167,6 +162,7 @@ int main(int argc, char **argv) {
 
 	gui_config_t cfg = {.screen_width = 240, .screen_height = 320, .padding = 6, .top_bar_height = 24, .sd_root_path = dir};
 	stream_screen = lv_obj_create(NULL);
+	streamgenre_screen = lv_obj_create(NULL);
 	wifisettings_screen = lv_obj_create(NULL);
 	streampage_init(&cfg);
 	switch_screen(stream_screen);
@@ -176,34 +172,73 @@ int main(int argc, char **argv) {
 	// A drag that ends on the row is not a press.
 	dragging = true;
 	press("eq_classical");
+	assert(lv_screen_active() == stream_screen);
+	dragging = false;
+	press("eq_classical");
+	assert(lv_screen_active() == streamgenre_screen && seen(streamgenre_screen, "Classical") && !plays);
+	const char *const wcpe = "WCPE The Classical Station";
+	dragging = true;
+	press(wcpe);
 	dragging = false;
 	assert(!plays && !sheets);
 
-	press("eq_classical");
-	assert(plays == 1 && sheets == 1 && !strcmp(station.name, "The Classical Station"));
+	press(wcpe);
+	assert(plays == 1 && sheets == 1 && !strcmp(station.name, wcpe));
 	assert(!strncmp(station.url, "http://", 7) && !station.uuid[0]);
-	press("eq_classical"); // on already: the player opens, nothing is cut off
+	press(wcpe); // on already: the player opens, nothing is cut off
 	assert(plays == 1 && resumes == 0 && sheets == 2);
 	playing = false;
-	press("eq_classical");
+	press(wcpe);
 	assert(plays == 1 && resumes == 1 && sheets == 3);
 	loaded = playing = false;
 	refuse = true;
-	press("eq_classical");
+	press(wcpe);
 	assert(popups == 1 && sheets == 3);
 	refuse = false;
 
-	// Each row starts its own station, in place of the one before.
-	plays = 0;
-	for (int i = 0; i < ROW_COUNT; i++) {
-		press(ROWS[i][0]);
-		assert(plays == i + 1 && !strcmp(station.name, ROWS[i][1]));
-		assert(!strncmp(station.url, "http://", 7) && !station.uuid[0] && !strcmp(station.codec, "MP3"));
-		assert(station.gain_db <= 0.0f && station.gain_db >= -12.0f); // down only: nothing clips
-		press(ROWS[i][0]);
-		assert(plays == i + 1);
+	// Every genre has its own heading and only its own stations, and each row
+	// starts its own, in place of the one before. The mark is on both.
+	assert(STATION_COUNT == 63 && genre_count == 26);
+	int before = 0, asked = 0;
+	for (int g = 0; g < genre_count; g++) {
+		switch_screen(stream_screen);
+		const char *genre = STATIONS[genres[g].first].genre;
+		press(genre);
+		assert(lv_screen_active() == streamgenre_screen && !strcmp(lv_label_get_text(genre_title), tr(genre)));
+		assert(lv_obj_get_scroll_y(genre_list) == 0 && genres[g].first == before && genres[g].count > 0);
+		for (int other = 0; other < g; other++) assert(strcmp(STATIONS[genres[other].first].genre, genre) != 0); // all together
+		for (int i = 0; i < GENRE_STATIONS_MAX; i++) assert(lv_obj_is_hidden(station_rows[i]) == (i >= genres[g].count));
+		for (int i = 0; i < genres[g].count; i++, before++) {
+			plays = 0;
+			press(STATIONS[before].name);
+			assert(plays == 1 && !strcmp(station.name, STATIONS[before].name) && !strcmp(station.url, STATIONS[before].url));
+			assert(!strncmp(station.url, "http", 4) && !strchr(station.url, ' ') && !station.uuid[0]);
+			assert(!strcmp(station.codec, strstr(station.url, "flac") ? "FLAC" : "MP3"));
+			assert(station.gain_db <= 12.0f && station.gain_db >= -12.0f); // what radio.c allows
+			// FIP, France Musique and Radio Paradise leave the songs out of the stream.
+			bool silent = strstr(station.url, "radiofrance.fr") || strstr(station.url, "radioparadise.com");
+			assert(silent == (station.titles_url[0] != '\0') && strlen(station.titles_url) < sizeof(station.titles_url) - 1);
+			asked += silent;
+			for (int other = 0; other < before; other++) assert(strcmp(STATIONS[other].url, station.url) != 0);
+			press(STATIONS[before].name);
+			assert(plays == 1);
+			pass(1100);
+			for (int k = 0; k < STATION_COUNT; k++) assert(station_is_loaded(k) == (k == before));
+		}
 	}
+	assert(asked == 14);
+	assert(before == STATION_COUNT);
 	loaded = playing = false;
+
+	// The network gone behind an open genre.
+	online = false;
+	pass(1100);
+	assert(lv_obj_get_scroll_y(genre_page) == 0 && lv_obj_get_scroll_y(genre_list) == 0); // or the way out is off the top
+	assert(!seen(streamgenre_screen, STATIONS[STATION_COUNT - 1].name) && seen(streamgenre_screen, tr("enable_wi_fi_first")));
+	online = true;
+	pass(1100);
+	assert(seen(streamgenre_screen, STATIONS[STATION_COUNT - 1].name));
+	switch_screen(stream_screen);
 
 	online = false;
 	pass(1100);
@@ -218,10 +253,14 @@ int main(int argc, char **argv) {
 		theme_set_kind((theme_kind_t)kind);
 		char name[32];
 		snprintf(name, sizeof(name), "stream-%d", kind);
-		press("eq_classical");
+		switch_screen(stream_screen);
+		press("eq_jazz");
+		press("TSF Jazz Paris");
 		pass(1100);
+		lv_obj_scroll_to_y(genre_list, 0, LV_ANIM_OFF);
 		shot(name);
-		assert(seen(stream_screen, tr("stream_ambient")));
+		switch_screen(stream_screen);
+		seen(stream_screen, tr("eq_jazz"));
 		snprintf(name, sizeof(name), "streamend-%d", kind);
 		shot(name);
 		loaded = playing = online = false;
@@ -238,13 +277,19 @@ int main(int argc, char **argv) {
 	for (int i = 0; i < languages; i++) {
 		char name[64];
 		snprintf(name, sizeof(name), "%s", names[i]);
-		assert(lang_set(name));
+		switch_screen(wifisettings_screen);
+		assert(lang_set(name)); // on another page, as it is done
+		switch_screen(stream_screen);
 		assert(strcmp(tr("stream"), "stream") != 0);
 		online = true;
 		pass(1100);
 		assert(seen(stream_screen, tr("stream")));
-		for (int row = 0; row < ROW_COUNT; row++) {
-			assert(strcmp(tr(ROWS[row][0]), ROWS[row][0]) != 0 && seen(stream_screen, tr(ROWS[row][0])));
+		for (int g = 0; g < genre_count; g++) {
+			if (!seen(stream_screen, tr(STATIONS[genres[g].first].genre)))
+				fprintf(stderr, "%s: %s is \"%s\", the row says \"%s\"\n", lang_current(), STATIONS[genres[g].first].genre,
+						tr(STATIONS[genres[g].first].genre), lv_label_get_text(settingsrow_name_label(genres[g].row)));
+			assert(tr(STATIONS[genres[g].first].genre)[0] && seen(stream_screen, tr(STATIONS[genres[g].first].genre)));
+			assert(!strstr(tr(STATIONS[genres[g].first].genre), "_"));
 		}
 		online = false;
 		pass(1100);

@@ -835,7 +835,7 @@ int main(int argc, char **argv) {
 			const lv_image_dsc_t *saved_src = tile_icon_source(saved_tile);
 			const lv_image_dsc_t *stream_src = tile_icon_source(stream_tile);
 			assert(saved_src && stream_src);
-			if (tk == THEME_KIND_DARK || tk == THEME_KIND_LIGHT) {
+			if (tk == THEME_KIND_DARK || tk == THEME_KIND_LIGHT || tk == THEME_KIND_IPOD) {
 				assert(saved_src == &icon_jellyfin_saved_card);
 				assert(stream_src == &icon_jellyfin_menu_card);
 			} else if (theme_is_liquid_glass()) {

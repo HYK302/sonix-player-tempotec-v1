@@ -1,6 +1,6 @@
 // The charging clock: when it comes up and goes, which way round it lies, that
-// the second hand glides and leaves nothing behind, and that the texts keep out
-// of each other's way in every language.
+// the right segments are lit and nothing is left behind, and that the texts keep
+// out of each other's way in every language.
 //
 //     test_chargeclock <language dir> [prefix for .ppm screenshots]
 //
@@ -44,6 +44,7 @@ static bool clock_ok = true, h24 = true, rotated, saver_up, ring_up, held;
 static int level = 84;
 static bool cable_charging = true;
 bool clock_is_set(void) { return clock_ok; }
+bool clock_use_24h(void) { return h24; }
 void clock_format_hm(char *out, size_t size, int hour, int minute) {
 	if (h24) {
 		snprintf(out, size, "%02d:%02d", hour, minute);
@@ -145,35 +146,43 @@ static void set_clock(int month, int day, int hour, int minute, int second) {
 	fake_ms = (int64_t)mktime(&t) * 1000;
 }
 
-// Which way the second hand points, in degrees from twelve, out of the pixels:
-// the middle of everything orange where the dial is bare, inside the numbers,
-// and away from the two other hands (at 10:10).
-static bool near_hand(float dx, float dy) {
-	float a = atan2f(dx, -dy) * 180.0f / (float)M_PI; // -180..180
-	return (a > 40 && a < 75) || (a > -75 && a < -35);
+// What the glass says, segment by segment, out of its pixels: "10:09 36", a space
+// for a dark digit, '?' for one that is no number.
+static bool lit_at(float x, float y) {
+	int px = (int)lroundf(x + (mid_y() - y) * LEAN), py = (int)lroundf(y);
+	uint32_t c = framebuffer[(turned ? wide - 1 - px : px) * 240 + (turned ? py : 239 - py)];
+	int red = (int)(c >> 16 & 0xff), full = theme()->accent.red;
+	assert(red > full * 9 / 10 || (red > full / 20 && red < full / 4)); // lit or faint, nothing between
+	return red > full / 2;
 }
 
-static float seen_angle(void) {
-	double sx = 0, sy = 0, sum = 0;
-	for (int y = 0; y < high; y++) {
-		for (int x = 0; x < wide; x++) {
-			float dx = (float)x - mid_x, dy = (float)y - mid_y, r = hypotf(dx, dy);
-			if (r < 0.20f * dial_r || r > 0.45f * dial_r || near_hand(dx, dy)) {
-				continue;
-			}
-			// On the glass, not in the clock's own buffers.
-			uint32_t c = framebuffer[(turned ? wide - 1 - x : x) * 240 + (turned ? y : 239 - y)];
-			double w = (int)(c >> 16 & 0xff) - (int)(c & 0xff);
-			if (w > 24) {
-				sx += w * dx / r;
-				sy += w * dy / r;
-				sum += w;
-			}
+static const char *seen(void) {
+	static char text[16];
+	static const char *const LIT[10] = {"abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg"};
+	int n = 0;
+	for (int i = 0; i < DIGITS; i++) {
+		char on[8] = "";
+		cell_t c = cell_of(i);
+		for (int s = 0, k = 0; s < 7; s++) {
+			float x, y;
+			segment_at(&c, s, &x, &y);
+			if (lit_at(x, y)) on[k++] = (char)('a' + s), on[k] = 0;
 		}
+		char digit = on[0] ? '?' : ' ';
+		for (int d = 0; d < 10; d++) {
+			if (!strcmp(on, LIT[d])) digit = (char)('0' + d);
+		}
+		if (i == 2) {
+			cell_t colon = colon_cell();
+			bool upper = lit_at(colon.x + colon.w / 2, mid_y() - colon.h * 0.17f);
+			assert(upper == lit_at(colon.x + colon.w / 2, mid_y() + colon.h * 0.17f));
+			text[n++] = upper ? ':' : '.';
+		}
+		if (i == 4) text[n++] = ' ';
+		text[n++] = digit;
 	}
-	assert(sum > 0);
-	float a = atan2f((float)sx, (float)-sy) * 180.0f / (float)M_PI;
-	return a < 0 ? a + 360 : a;
+	text[n] = 0;
+	return text;
 }
 
 static void check_same_as_new(void) {
@@ -215,7 +224,7 @@ static void test_coming_and_going(void) {
 	finger_down = false;
 	pass(100);
 	assert(undocks == 1 && !chargeclock_is_visible() && lv_obj_is_hidden(root) && !face && !frame);
-	assert(video_suspends == 0 && lv_timer_get_paused(sweep_timer));
+	assert(video_suspends == 0 && lv_timer_get_paused(tick_timer));
 	hook(false); // twice does no harm
 
 	// With a lock screen the touch leads there, and a video waits for that to go.
@@ -239,78 +248,67 @@ static void test_coming_and_going(void) {
 	video_suspends = 0;
 }
 
-static void test_sweep(void) {
-	set_clock(12, 28, 10, 9, 13);
-	assert(hook(true));
-	pass(1000);
-	// Fourteen seconds and on: to the right, where the port is, the lower edge of
-	// the panel. Twelve o'clock is on the panel's right.
+static void test_time(void) {
+	char want[32];
 	for (int turn = 0; turn < 2; turn++) {
-		float from = seen_angle();
-		assert(fabsf(from - 14.0f * 6.0f) < 1.0f);
-		float last = from, least = 9, most = -9;
-		drawn = 0;
-		for (int i = 0; i < 200; i++) {
-			pass(50);
-			float now = seen_angle(), step = now - last;
-			least = fminf(least, step);
-			most = fmaxf(most, step);
-			last = now;
+		rotated = turn; // "Rotate screen": the same picture for the eye
+		for (int twelve = 0; twelve < 2; twelve++) {
+			h24 = !twelve;
+			for (int hour = 0; hour < 24; hour++) {
+				int minute = hour * 7 % 60, shown_hour = twelve ? (hour + 11) % 12 + 1 : hour;
+				set_clock(12, 28, hour, minute, 57);
+				assert(hook(true));
+				snprintf(want, sizeof(want), twelve ? "%2d:%02d 57" : "%02d:%02d 57", shown_hour, minute);
+				lv_refr_now(NULL);
+				assert(!strcmp(seen(), want));
+				assert(!strcmp(lv_label_get_text(half_label), h24 ? "" : hour < 12 ? "AM" : "PM"));
+				hook(false);
+			}
 		}
-		// Ten seconds are sixty degrees, in 200 even steps of 0.3: no ticking.
-		printf("sweep: %.1f deg in 200 steps of %.2f..%.2f, %d px each\n", (double)(last - from), (double)least,
-			   (double)most, drawn / 200);
-		assert(fabsf(last - from - 60.0f) < 1.0f && least > 0.0f && most < 0.7f);
-		assert(drawn / 200 < 240 * 320 / 6);
-		hook(false);
-		rotated = true; // "Rotate screen": the same picture for the eye
-		set_clock(12, 28, 10, 9, 13);
-		assert(hook(true));
-		pass(1000);
 	}
-	hook(false);
 	rotated = false;
+	h24 = true;
 
-	// Twelve is up: at the hour the second hand points to the panel's right.
-	set_clock(12, 28, 10, 9, 59);
+	// It runs by itself: every second is there, its colon lit for the first half
+	// of it, and little is drawn for that.
+	set_clock(12, 28, 9, 58, 30);
 	assert(hook(true));
-	pass(1000);
-	assert(seen_angle() < 1.0f || seen_angle() > 359.0f);
-	// Drawn piece by piece for an hour's worth of moments, it is what drawing
-	// it afresh gives.
+	lv_refr_now(NULL);
+	drawn = 0;
+	for (int i = 1; i <= 2 * 200; i++) {
+		pass(i % 2 ? 550 : 450); // looked at a little after the half second, and at the full one
+		int s = 30 + i / 2, m = 58 + s / 60;
+		lv_refr_now(NULL);
+		if (i % 2) {
+			snprintf(want, sizeof(want), "%02d.%02d %02d", 9 + m / 60, m % 60, s % 60);
+			if (strcmp(seen(), want)) {
+				fprintf(stderr, "seen \"%s\", not \"%s\"\n", seen(), want);
+				shot("wrong");
+				assert(false);
+			}
+		}
+	}
+	printf("time: %d px drawn a second\n", drawn / 200);
+	assert(drawn / 200 < 240 * 320 / 5);
+	pass(100);
+	lv_refr_now(NULL);
+	assert(seen()[2] == ':');
+	// Drawn digit by digit it is what drawing it afresh gives.
 	for (int i = 0; i < 40; i++) {
-		pass(3000);
+		pass(3350);
+		tick_cb(NULL); // up to the moment, still digit by digit
 		check_same_as_new();
 	}
 	hook(false);
-}
 
-// The hour and minute hands end square: as wide at the very end as before it,
-// and gone just past it.
-static void test_square_ends(void) {
-	set_clock(12, 28, 3, 0, 30); // the minute hand up, the second hand down
-	assert(hook(true));
-	lv_area_t all = whole();
-	hands_t h = {.hour = 0.25f, .minute = 0.0f, .second = 0.5f};
-	for (int y = 0; y < high; y++) {
-		for (int x = 0; x < wide; x++) {
-			*pixel(face, x, y) = lv_color_to_u16(COLOR_GROUND);
-		}
+	// All of it on the glass, and at the same height no digit in the next one's room.
+	for (int i = 0; i < DIGITS; i++) {
+		cell_t c = cell_of(i), d = i == 1 || i == 2 ? colon_cell() : cell_of(i < 5 ? i + 1 : i);
+		lv_area_t a = box_of_cell(&c);
+		assert(a.x1 > 0 && a.x2 < wide - 1);
+		if (i != 2 && i < 5) assert(c.x + c.w + 3 < d.x);
+		if (i == 2) assert(d.x + d.w + 3 < c.x);
 	}
-	paint_frame(&h, &all);
-	int width[3], at[3] = {-6, -2, 2}; // pixels short of the end, and past it
-	for (int hand = 0; hand < 2; hand++) {
-		for (int i = 0; i < 3; i++) {
-			int r = (int)lroundf((hand ? MINUTE_END : HOUR_END) * dial_r) + at[i];
-			width[i] = 0;
-			for (int d = -8; d <= 8; d++) {
-				uint16_t c = hand ? *pixel(frame, (int)mid_x + d, (int)mid_y - r) : *pixel(frame, (int)mid_x + r, (int)mid_y + d);
-				width[i] += c != lv_color_to_u16(COLOR_GROUND);
-			}
-		}
-		assert(width[0] >= (hand ? 5 : 7) && width[1] == width[0] && width[2] == 0);
-	}
-	hook(false);
 }
 
 static void test_facts(void) {
@@ -407,7 +405,6 @@ static void test_languages(void) {
 			assert(lv_label_get_text(alarm_label)[0]);
 			assert(lv_obj_get_x(alarm_label) >= 0 && lv_obj_get_x2(alarm_label) < lv_obj_get_x(weather_label) - 31);
 			assert(lv_obj_get_x2(weather_label) < wide);
-			assert(!strcmp(lv_label_get_text(digits), "24")); // numbers in every language
 			hook(false);
 		}
 	}
@@ -430,7 +427,6 @@ int main(int argc, char **argv) {
 	alarmclock_init();
 
 	font_ui_14 = lv_font_montserrat_14;
-	font_ui_28 = lv_font_montserrat_28;
 	lv_init();
 	lv_display_t *disp = lv_display_create(240, 320);
 	lv_display_set_color_format(disp, LV_COLOR_FORMAT_XRGB8888);
@@ -447,12 +443,11 @@ int main(int argc, char **argv) {
 	chargeclock_init(&cfg);
 	test_capitals();
 	test_coming_and_going();
-	test_sweep();
-	test_square_ends();
+	test_time();
 	test_facts();
 	test_languages();
 
-	static const char *const kinds[THEME_KIND_COUNT] = {"dark", "light", "tokyo", "amber", "oled", "glass"};
+	static const char *const kinds[THEME_KIND_COUNT] = {"dark", "light", "tokyo", "amber", "oled", "glass", "ipod"};
 	set_clock(12, 28, 10, 9, 36);
 	for (int k = 0; k < THEME_KIND_COUNT; k++) {
 		theme_set_kind((theme_kind_t)k);
@@ -460,6 +455,12 @@ int main(int argc, char **argv) {
 		shot(kinds[k]);
 		hook(false);
 	}
+	theme_set_kind(THEME_KIND_AMBER_ON_BLACK);
+	h24 = false;
+	set_clock(12, 28, 21, 41, 8);
+	assert(hook(true));
+	shot("twelve");
+	hook(false);
 	unlink(path);
 	rmdir(dir);
 	puts("chargeclock: all tests passed");

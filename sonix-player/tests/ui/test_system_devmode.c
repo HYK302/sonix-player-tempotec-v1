@@ -440,6 +440,12 @@ int main(int argc, char **argv) {
 		lv_screen_load(systempage_screen);
 		check_all_languages_and_themes(lang_dir, devmode_card, devmode_label, devmode_switch);
 
+		// The loop ends on a theme with one-line rows, which a page not on
+		// screen only measures again when it is opened.
+		theme_set_kind(THEME_KIND_LIQUID_GLASS);
+		lv_screen_load(settings_screen);
+		lv_obj_update_layout(settings_screen);
+
 		// Verify Settings -> More -> Flat square keys toggle persistence & 12-language fit.
 		lv_obj_t *more_row = find_row_by_label(settings_screen, "more");
 		captured_screen = NULL;

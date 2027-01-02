@@ -772,6 +772,15 @@ $(BUILD)/drflac_impl.o: $(ROOT)/src/system/decode/dr_flac.h
 sanitize-radioflac:
 	$(MAKE) BUILD=.build/sanitize CFLAGS='-O1 -g -std=gnu11 -Wall -Wextra -Werror -D_FILE_OFFSET_BITS=64 -ffunction-sections -fdata-sections -fno-omit-frame-pointer -fsanitize=address,undefined' LDFLAGS='-Wl,--gc-sections -fsanitize=address,undefined' radioflac
 
+# Song names from the web services of stations whose streams leave them out.
+.PHONY: songinfo
+songinfo: $(BUILD)/test_songinfo
+	$(BUILD)/test_songinfo
+
+$(BUILD)/test_songinfo: test_songinfo.c $(ROOT)/src/system/streaming/songinfo.c $(ROOT)/src/system/core/json.c
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $^ $(LDFLAGS) $(LDLIBS)
+
 # Radio favourites and recents against the real store and SQLite, including
 # URL-only stations and reopening after the database is replaced.
 .PHONY: radio-store
@@ -1388,6 +1397,22 @@ $(BUILD)/ui/src/gui/library/medialist.o: UI_CFLAGS += -Wno-missing-field-initial
 $(BUILD)/test_albumgrid_ui: $(ALBUMGRID_UI_OBJ)
 	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
 
+# The volume keys as the iPod's wheel, on the same lists.
+WHEEL_UI_SRC = $(ROOT)/tests/ui/test_wheel.c $(ROOT)/src/gui/shell/wheel.c $(ROOT)/src/gui/library/medialist.c \
+               $(ROOT)/src/gui/library/albumgrid.c $(ROOT)/src/gui/shell/settingsrow.c \
+               $(ROOT)/src/gui/shell/theme.c $(ROOT)/src/gui/board_profile.c \
+               $(ROOT)/src/gui/shell/scrolltext.c \
+               $(ROOT)/src/system/core/config.c $(ROOT)/tests/ui/glassbg_stub.c
+WHEEL_UI_OBJ = $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(WHEEL_UI_SRC)) \
+               $(patsubst $(ROOT)/%.c,$(BUILD)/ui/%.o,$(UI_LVGL_SRC))
+
+.PHONY: wheel-ui
+wheel-ui: $(BUILD)/test_wheel
+	$(BUILD)/test_wheel
+
+$(BUILD)/test_wheel: $(WHEEL_UI_OBJ)
+	$(CC) -o $@ $^ $(LDFLAGS) $(LDLIBS)
+
 # The timer and the alarms: the model against a clock moved by hand, the level
 # and shape of the sound, and the pages and the ringing card pressed by finger.
 .PHONY: alarmclock timepage-ui
@@ -1463,7 +1488,7 @@ $(BUILD)/test_weatherpage: $(WEATHERPAGE_UI_OBJ)
 
 # The Stream page: its stations, and what it says without a network.
 .PHONY: streampage-ui
-STREAMPAGE_UI_SRC = $(ROOT)/tests/ui/test_streampage.c $(ROOT)/src/gui/streaming/streampage.c \
+STREAMPAGE_UI_SRC = $(ROOT)/tests/ui/test_streampage.c \
                     $(ROOT)/src/gui/shell/settingsrow.c $(ROOT)/src/gui/shell/theme.c \
                     $(ROOT)/src/gui/shell/icons.c $(ROOT)/src/gui/board_profile.c \
                     $(ROOT)/src/system/core/config.c $(ROOT)/src/system/core/lang.c \

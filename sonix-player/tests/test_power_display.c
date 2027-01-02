@@ -110,8 +110,20 @@ static int display_clock_gettime(clockid_t clock, struct timespec *ts) {
 	ts->tv_nsec = (test_ms % 1000) * 1000000L;
 	return 0;
 }
+static uint32_t key_due; // the button thread: a press while the UI is busy with a wake
+void power_notify_power_key(void);
+static uint32_t leak_due, leak_ms; // the driver lighting the panel by itself, and for how long it stayed lit
 static int display_usleep(useconds_t us) {
 	test_ms += (us + 999) / 1000;
+	if (leak_due && nodes[BRIGHTNESS].value > 0) leak_ms += (us + 999) / 1000;
+	if (leak_due && test_ms >= leak_due) {
+		nodes[BRIGHTNESS].value = 60;
+		leak_due = test_ms + 40;
+	}
+	if (key_due && test_ms >= key_due) {
+		key_due = 0;
+		power_notify_power_key();
+	}
 	assert(test_ms < 120000); // Also catch a fade stuck at an unreachable max.
 	return 0;
 }
@@ -187,6 +199,10 @@ void display_wake_begin(lv_display_t *disp) {
 	wake_kicks++;
 }
 void display_wake_end(lv_display_t *disp) { (void)disp; }
+static bool fb_black;		// what an unblank would present
+static unsigned pages_drawn; // anything but the dock, on a screen that is on
+static bool dock_up;
+void display_blacken(void) { fb_black = true; }
 bool display_wait_vsync(int frames) {
 	assert(nodes[BRIGHTNESS].value <= wake_hold);
 	if (credible_vsync) test_ms += (uint32_t)frames * 17;
@@ -194,6 +210,8 @@ bool display_wait_vsync(int frames) {
 }
 
 static void flush(lv_display_t *disp, const lv_area_t *area, uint8_t *pixels) {
+	fb_black = false;
+	if (g_screen_on && !dock_up) pages_drawn++;
 	(void)area;
 	(void)pixels;
 	lv_display_flush_ready(disp);
@@ -232,6 +250,7 @@ static void assert_safe_writes(long max) {
 }
 
 static void assert_dark(bool blanked) {
+	assert(fb_black); // nothing for the driver to show by itself
 	assert(!power_screen_is_on());
 	assert(power_panel_is_blanked() == blanked);
 	assert(nodes[BRIGHTNESS].value == 0 && g_hw_brightness == 0);
@@ -399,10 +418,11 @@ static void test_screensaver_idle_timeout(void) {
 }
 
 // The dock: instead of dark for as long as the cable is in.
-static bool dock_agrees, dock_up, dock_asked;
+static bool dock_agrees, dock_asked, dock_in_the_dark;
 static int dock_ends;
 static bool dock_hook(bool show, bool asked) {
 	dock_asked = asked;
+	if (show && asked && dock_in_the_dark) assert(nodes[BRIGHTNESS].value == 0);
 	if (show) return dock_up = dock_agrees;
 	dock_up = false;
 	dock_ends++;
@@ -502,6 +522,14 @@ static bool saver_hook(void) {
 	return false;
 }
 
+// No second press: the wait runs out.
+static void leave_alone(void) {
+	assert(power_screen_is_on() && g_press_timer);
+	test_ms += DOUBLE_PRESS_MS + 1;
+	press_alone_cb(g_press_timer);
+	assert(!g_press_timer);
+}
+
 static void test_double_press(void) {
 	start_power(60, 60, 100, 0, true);
 	power_set_dock_hook(dock_hook);
@@ -512,52 +540,113 @@ static void test_double_press(void) {
 
 	// One press on a lit screen puts it out there and then, one on a dark one lights it.
 	press_key();
+	assert(power_screen_is_on() && g_press_timer && power_second_press_due());
+	leave_alone();
 	assert_dark(true);
-	assert(power_second_press_due());
 	test_ms += 1000;
 	assert(!power_second_press_due());
 	press_key();
 	assert(power_screen_is_on() && !power_is_docked() && wakes_seen == 1);
 
-	// Two on a lit one: out, and lit again with the dock, cable or not, for as
+	// Two on a lit one: straight to the dock, never dark, cable or not, for as
 	// long as it likes.
 	test_ms += 1000;
 	press_key();
-	assert_dark(true);
+	test_ms += 200;
 	press_key();
-	assert(wakes_seen == 2 && power_is_docked() && dock_up && dock_asked && g_hw_brightness == 60);
+	assert(wakes_seen == 1 && !g_press_timer && power_is_docked() && dock_up && dock_asked && g_hw_brightness == 60);
 	for (int i = 0; i < 50; i++) screen_idle_tick(999999, false);
 	assert(power_is_docked() && power_screen_is_on());
 
 	// One there puts the screen out, and the next lights the page.
 	test_ms += 1000;
 	press_key();
+	leave_alone();
 	assert_dark(true);
 	assert(!power_is_docked() && dock_ends == 1);
 	test_ms += 1000;
 	press_key();
 	assert(power_screen_is_on() && !power_is_docked());
 
-	// Two on a dark one: lit by the first, the dock with the second. A third is
-	// a new first.
+	// On a dark one, a slow second press still means the dock, though the lock
+	// screen is lit by then; later than that it is a first one.
 	test_ms += 1000;
 	press_key();
+	leave_alone();
 	test_ms += 1000;
 	press_key();
 	assert(power_screen_is_on() && !power_is_docked());
-	test_ms += 180; // and the time the wake took
+	assert(power_second_press_due());
 	press_key();
-	assert(power_is_docked());
+	assert(power_is_docked() && power_screen_is_on());
+	test_ms += 1000;
 	press_key();
+	leave_alone();
 	assert_dark(true);
 	assert(!power_is_docked());
+
+	// While the lock screen is being drawn: replaced before the light is on.
+	static const uint32_t LATE[] = {365, 380, 395};
+	for (int i = 0; i < 3; i++) {
+		test_ms += 1000;
+		key_due = test_ms + LATE[i];
+		dock_in_the_dark = true;
+		press_key();
+		dock_in_the_dark = false;
+		assert(!key_due && power_is_docked() && !g_power_button_pending && g_hw_brightness == 60);
+		test_ms += 1000;
+		press_key();
+		leave_alone();
+		assert_dark(true);
+	}
+
+	// The second while the first is still lighting the screen, early in it or
+	// just as the picture is ready: the dock is the first thing to be seen.
+	static const uint32_t DURING[] = {60, 150, 200, 300, 340};
+	for (int i = 0; i < 5; i++) {
+		test_ms += 1000;
+		key_due = test_ms + DURING[i];
+		dock_in_the_dark = true;
+		pages_drawn = 0;
+		press_key();
+		dock_in_the_dark = false;
+		assert(pages_drawn == 0 && !fb_black); // the lock screen never reached the panel
+		assert(!key_due && power_is_docked() && !g_power_button_pending && !g_power_key_twice);
+		assert(g_hw_brightness == 60);
+		test_ms += 1000;
+		press_key();
+		leave_alone();
+		assert_dark(true);
+	}
+	// None: lit as soon as none can follow, and dark until then whatever the
+	// driver does to the backlight meanwhile.
+	test_ms += 1000;
+	uint32_t pressed = test_ms;
+	leak_ms = 0;
+	leak_due = test_ms + 290;
+	press_key();
+	leak_due = 0;
+	assert(leak_ms == 0);
+	assert(!power_is_docked() && pages_drawn && !fb_black);
+	assert(test_ms - pressed <= WAKE_LOOK_MS + WAKE_HOLD_FALLBACK_MS + 20);
+	test_ms += 1000;
+	press_key();
+	// The second one queued just as the wait runs out is left to be taken.
+	g_power_button_pending = true;
+	press_alone_cb(g_press_timer);
+	assert(power_screen_is_on() && !g_press_timer);
+	g_power_button_pending = false;
+	test_ms += 1000;
+	press_key();
+	leave_alone();
 
 	// Both before the UI had time for either: still two.
 	test_ms += 1000;
 	power_notify_power_key();
 	test_ms += 150;
+	pages_drawn = 0;
 	press_key();
-	assert(power_screen_is_on() && power_is_docked());
+	assert(power_screen_is_on() && power_is_docked() && pages_drawn == 0);
 
 	// One that came up by itself stays when it is asked for as well.
 	power_undock();

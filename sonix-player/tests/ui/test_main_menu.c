@@ -1166,7 +1166,7 @@ int main(int argc, char **argv) {
 		theme_set_kind((theme_kind_t)kind);
 		assert(theme_get_kind() == (theme_kind_t)kind);
 		assert(!theme_uses_compact_layout());
-		assert(theme_uses_function_glyphs() == (kind >= THEME_KIND_TOKYO_NIGHT));
+		assert(theme_uses_function_glyphs() == (kind >= THEME_KIND_TOKYO_NIGHT && kind != THEME_KIND_IPOD));
 		assert(lv_obj_is_hidden(lv_obj_get_child(main_menu_screen, 1)));
 		assert(lv_obj_is_hidden(lv_obj_get_child(main_menu_screen, 3)));
 		lv_obj_update_layout(main_menu_screen);
@@ -1219,6 +1219,7 @@ int main(int argc, char **argv) {
 			assert(lv_obj_get_style_image_recolor_opa(icon, 0) == LV_OPA_TRANSP);
 		}
 	}
+	theme_set_kind(THEME_KIND_LIQUID_GLASS);
 	set_icons_only(false);
 	lv_obj_set_state(original_toggle, LV_STATE_CHECKED, false);
 	lv_obj_send_event(original_toggle, LV_EVENT_VALUE_CHANGED, NULL);
@@ -1457,6 +1458,29 @@ int main(int argc, char **argv) {
 		lv_screen_load(main_menu_screen);
 		check_grid(grid, true);
 	}
+
+	/* The player ships with one look: whatever the config says is neither
+	 * read nor changed, and Appearance has nothing to choose it with. */
+	theme_set_kind(THEME_KIND_AMBER_ON_BLACK);
+	theme_set_accent(4);
+	theme_set_dynamic_tint(true);
+	theme_fix_ipod();
+	theme_resolve_boot_palette();
+	assert(theme_is_fixed() && theme_is_ipod() && theme_get_accent() == 0 && !theme_dynamic_tint());
+	theme_set_kind(THEME_KIND_DARK);
+	assert(theme_is_ipod());
+	assert(strcmp(config_get("ui", "theme", ""), "amber-on-black") == 0);
+	appearance_screen = lv_obj_create(NULL);
+	appearance_init(&cfg);
+	assert(!find_label(appearance_screen, tr("appearance_theme")));
+	assert(!find_label(appearance_screen, tr("appearance_custom_theme")));
+	assert(!find_label(appearance_screen, tr("appearance_accent_colour")));
+	assert(!find_label(appearance_screen, tr("appearance_dynamic_tint")));
+	assert(!find_label(appearance_screen, tr("appearance_original_layout")));
+	assert(find_label(appearance_screen, tr("appearance_icon_set")));
+	assert(find_label(appearance_screen, tr("appearance_text_size")));
+	lv_obj_send_event(appearance_screen, LV_EVENT_SCREEN_LOADED, NULL);
+	theme_repaint();
 
 	lv_deinit();
 	unlink(config);

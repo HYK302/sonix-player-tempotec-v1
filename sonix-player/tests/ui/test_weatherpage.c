@@ -50,7 +50,11 @@ static const char REPORT[] =
 	"\"interval\":900,\"temperature_2m\":-1.6,\"apparent_temperature\":-5.2,\"relative_humidity_2m\":74,\"is_day\":0,\"weather_code\":1,"
 	"\"wind_speed_10m\":1.4},\"daily_units\":{\"time\":\"iso8601\"},\"daily\":{\"time\":[\"2026-12-30\",\"2026-12-31\",\"2027-01-01\","
 	"\"2027-01-02\",\"2027-01-03\",\"2027-01-04\"],\"weather_code\":[3,73,95,0,45,3],\"temperature_2m_max\":[4.4,2.6,-6.8,-2.8,-0.4,1],"
-	"\"temperature_2m_min\":[-5.6,-7.6,-13.1,-10.1,-11.6,-8],\"precipitation_probability_max\":[2,80,100,0,null,12]}}";
+	"\"temperature_2m_min\":[-5.6,-7.6,-13.1,-10.1,-11.6,-8],\"precipitation_probability_max\":[2,80,100,0,null,12]}"
+	",\"hourly\":{\"time\":[\"2026-12-30T21:00\",\"2026-12-30T22:00\",\"2026-12-30T23:00\",\"2026-12-31T00:00\",\"2026-12-31T01:00\",\"2026-12-31T02:00\",\"2026-12-31T03:00\",\"2026-12-31T04:00\",\"2026-12-31T05:00\",\"2026-12-31T06:00\",\"2026-12-31T07:00\",\"2026-12-31T08:00\",\"2026-12-31T09:00\",\"2026-12-31T10:00\",\"2026-12-31T11:00\",\"2026-12-31T12:00\",\"2026-12-31T13:00\",\"2026-12-31T14:00\",\"2026-12-31T15:00\",\"2026-12-31T16:00\",\"2026-12-31T17:00\",\"2026-12-31T18:00\",\"2026-12-31T19:00\",\"2026-12-31T20:00\",\"2026-12-31T21:00\",\"2026-12-31T22:00\"],"
+	"\"temperature_2m\":[-1.6,-2.4,-3.1,null,-4.0,-3.6,-3.2,-2.8,-2.4,-2.0,-1.6,-1.2,-0.8,-0.4,0.0,0.4,0.8,1.2,1.6,2.0,2.4,2.8,3.2,3.6,4.0,4.4],"
+	"\"weather_code\":[1,3,71,71,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],"
+	"\"precipitation_probability\":[0,12,80,80,100,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null],\"is_day\":[0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0]}}";
 
 // ---- the network ----------------------------------------------------------
 
@@ -124,7 +128,11 @@ static bool deliver(void) {
 lv_obj_t *wifisettings_screen;
 void switch_screen(lv_obj_t *screen) { lv_screen_load(screen); }
 void switch_screen_return_to(lv_obj_t *screen) { lv_screen_load(screen); }
-void switcher_attach_back_gesture(lv_obj_t *obj) { (void)obj; }
+static int page_presses; // each of them could become the way back
+static void page_pressed_cb(lv_event_t *e) { (void)e; page_presses++; }
+void switcher_attach_back_gesture(lv_obj_t *obj) { lv_obj_add_event_cb(obj, page_pressed_cb, LV_EVENT_PRESSED, NULL); }
+static bool h24 = true;
+bool clock_use_24h(void) { return h24; }
 void switcher_mark_fresh_start(lv_obj_t *obj) { (void)obj; }
 bool switcher_back_drag_active(void) { return false; }
 void player_sheet_attach_drag(lv_obj_t *obj, bool opening) { (void)obj; (void)opening; }
@@ -151,6 +159,28 @@ static void pass(int ms) {
 		fake_ms += 50;
 		lv_timer_handler();
 	}
+}
+static lv_point_t finger;
+static bool finger_down;
+static void finger_cb(lv_indev_t *indev, lv_indev_data_t *data) {
+	(void)indev;
+	data->point = finger;
+	data->state = finger_down ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
+}
+static void swipe(lv_obj_t *from, int dx, int dy) {
+	lv_area_t a;
+	lv_obj_get_coords(from, &a);
+	lv_point_t start = {120, (a.y1 + a.y2) / 2};
+	finger = start;
+	finger_down = true;
+	pass(100);
+	for (int i = 1; i <= 10; i++) {
+		finger = (lv_point_t){start.x + dx * i / 10, start.y + dy * i / 10};
+		pass(50);
+	}
+	pass(300); // held still, so that nothing is thrown
+	finger_down = false;
+	pass(1000);
 }
 static void answer(void) {
 	for (int i = 0; !deliver(); i++) {
@@ -205,7 +235,13 @@ static void check_layout(void) {
 			assert(!"a text does not fit");
 		}
 	}
-	for (int i = 0; i < report.day_count; i++) {
+	for (int i = 0; i < report.hour_count; i++) {
+		lv_obj_t *inside[] = {hour_cells[i].time, hour_cells[i].icon, hour_cells[i].temperature, hour_cells[i].rain};
+		for (int k = 0; k < 4; k++) {
+			assert(lv_obj_get_width(inside[k]) <= lv_obj_get_width(hour_cells[i].cell) - 2);
+		}
+	}
+	for (int i = 0; i + 1 < report.day_count; i++) {
 		lv_area_t name, icon, rain, range;
 		lv_obj_get_coords(day_rows[i].name, &name);
 		lv_obj_get_coords(day_rows[i].icon, &icon);
@@ -230,10 +266,15 @@ static void test_parsers(void) {
 	assert(r.day_count == 5 && r.days[0].weekday == 2 && r.days[0].month == 12 && r.days[0].day == 30); // a Wednesday
 	assert(r.days[2].weekday == 4 && r.days[2].month == 1 && r.days[2].low == -13 && r.days[2].rain == 100);
 	assert(r.days[4].rain == -1 && r.days[4].high == 0);
+	// The hour without a temperature is left out, and there are never too many.
+	assert(r.hour_count == 24 && r.hours[0].hour == 21 && r.hours[0].temperature == -2 && !r.hours[0].daylight);
+	assert(r.hours[2].hour == 23 && r.hours[2].code == 71 && r.hours[2].rain == 80 && r.hours[3].hour == 1);
+	assert(r.hours[4].rain == -1 && r.hours[10].hour == 8 && r.hours[10].daylight && r.hours[23].hour == 21);
 	r.temperature = 99;
 	assert(!weather_parse_report("{\"error\":true,\"reason\":\"x\"}", &r) && !weather_parse_report("", &r) &&
 		   !weather_parse_report("{\"current\":{\"temperature_2m\":null}}", &r) && r.temperature == 99);
-	assert(weather_parse_report("{\"current\":{\"temperature_2m\":3},\"daily\":{\"time\":[\"x\",7]}}", &r) && r.day_count == 0);
+	assert(weather_parse_report("{\"current\":{\"temperature_2m\":3},\"daily\":{\"time\":[\"x\",7]}}", &r) && r.day_count == 0 && r.hour_count == 0);
+	assert(weather_parse_report("{\"current\":{\"temperature_2m\":3},\"hourly\":{\"time\":[\"x\",7,\"2026-12-30T99:00\"],\"temperature_2m\":[1,2,3]}}", &r) && r.hour_count == 0);
 	for (int code = -1; code < 120; code++) {
 		assert(strcmp(tr(weather_text(code)), weather_text(code)) != 0 && picture(code, true, true) && picture(code, false, false));
 	}
@@ -324,8 +365,40 @@ int main(int argc, char **argv) {
 	assert(asked == 1 && strstr(last_url, "latitude=37.5660&longitude=126.9784&") && !shows(notice));
 	assert(says(place_label, "Seoul") && says(now_label, "-2°C") && says(text_label, "Mostly clear"));
 	assert(says(feels_label, "Feels like -5°") && says(humidity_label, "Humidity 74%") && says(wind_label, "Wind 1 m/s"));
-	assert(says(day_rows[1].name, "Thu 31") && says(day_rows[1].rain, "80%") && says(day_rows[1].range, "-8° / 3°"));
-	assert(says(day_rows[4].rain, "") && says(credit, CREDIT));
+	assert(says(day_rows[0].name, "Thu 31") && says(day_rows[0].rain, "80%") && says(day_rows[0].range, "-8° / 3°"));
+	assert(says(day_rows[3].rain, "") && says(credit, CREDIT) && says(today_label, "-6° / 4°"));
+
+	// The hours: in the clock's own way of writing them, and moved sideways by a
+	// finger that goes neither back nor down the page.
+	assert(says(hour_cells[0].time, "21:00") && says(hour_cells[0].temperature, "-2°") && says(hour_cells[0].rain, ""));
+	assert(says(hour_cells[2].rain, "80%") && strstr(last_url, "&forecast_hours=24"));
+	lv_indev_t *indev = lv_indev_create();
+	lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+	lv_indev_set_read_cb(indev, finger_cb);
+	lv_obj_t *page = lv_obj_get_parent(hours_card);
+	page_presses = 0;
+	swipe(strip, -100, 4);
+	int moved = lv_obj_get_scroll_x(strip);
+	assert(moved > 60 && lv_obj_get_scroll_y(page) == 0 && page_presses == 0);
+	shot("swiped");
+	swipe(strip, 60, 0);
+	assert(lv_obj_get_scroll_x(strip) < moved - 30 && page_presses == 0);
+	for (int i = 0; i < 20; i++) swipe(strip, -110, 0);
+	lv_area_t last, seen;
+	lv_obj_get_coords(hour_cells[WEATHER_HOURS - 1].cell, &last);
+	lv_obj_get_coords(strip, &seen);
+	assert(last.x2 <= seen.x2 && lv_obj_get_scroll_right(strip) == 0); // the last one can be reached
+	swipe(strip, 0, -80); // up and down it moves the page
+	assert(lv_obj_get_scroll_y(page) > 30);
+	lv_obj_scroll_to_y(page, 0, LV_ANIM_OFF);
+	switch_screen(other);
+	h24 = false;
+	switch_screen(weather_screen);
+	assert(lv_obj_get_scroll_x(strip) == 0 && says(hour_cells[0].time, "9 PM") && says(hour_cells[3].time, "1 AM"));
+	shot("twelve");
+	h24 = true;
+	show_report();
+	fake_ms = report_at; // the finger took its time
 	assert(!strcmp(config_get("weather", "place", ""), "Seoul"));
 	load_place();
 	assert(place.latitude == 37.566 && place.longitude == 126.9784);
@@ -418,6 +491,9 @@ int main(int argc, char **argv) {
 	for (int i = 0; i < WEATHER_DAYS; i++) {
 		report.days[i] = (weather_day_t){.month = 12, .day = 27 + i, .weekday = (i + 6) % 7, .code = 63, .high = -18, .low = -28, .rain = 100};
 	}
+	for (int i = 0; i < WEATHER_HOURS; i++) {
+		report.hours[i] = (weather_hour_t){.hour = i, .code = 63, .temperature = -28, .rain = 100};
+	}
 	snprintf(place.name, sizeof(place.name), "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch");
 	const char *names[16];
 	int languages = lang_list(names, 16);
@@ -430,12 +506,14 @@ int main(int argc, char **argv) {
 			check_layout();
 		}
 		for (int day = 0; day < 7; day++) {
-			report.days[0].weekday = day;
+			report.days[1].weekday = day;
+			h24 = day % 2;
 			show_report();
 			check_layout();
 		}
 		assert(strcmp(tr("weather"), "weather") != 0 && strcmp(tr("weather_choose_place"), "weather_choose_place") != 0);
 	}
+	h24 = true;
 	assert(lang_set("English"));
 	assert(weather_parse_report(REPORT, &report));
 	snprintf(place.name, sizeof(place.name), "Seoul");

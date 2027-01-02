@@ -4,7 +4,8 @@
  * the sleeve's size, about 156 px a side on the V1 -- enlarged across the
  * screensaver's artwork area, which blurs it into blocks. Framed is the other
  * look, and what it promises is checked here on the rendered pixels: the
- * picture whole, one pixel to one, with margins and never enlarged; decoded for
+ * picture whole, one pixel to one, with margins (only the sleeve that stands in
+ * for it until it lands is stretched, by four pixels on the V1); decoded for
  * exactly that frame, asked of the cover loader at the right moments, and let
  * go of on every path that could otherwise leave LVGL drawing from freed
  * memory.
@@ -526,6 +527,30 @@ static void check_frame(int w, int h) {
 	assert(lv_obj_get_style_bg_image_src(info_strip(), 0) == NULL);
 }
 
+// The player's sleeve standing in for the copy. On the V1 it is 156 px against
+// the frame's 160: it takes the whole frame at once, picture to the very edge, so
+// nothing is seen to grow when the copy lands.
+static void check_stand_in(void) {
+	check_frame(frame_side, frame_side);
+	assert(lv_image_get_scale(picture()) > LV_SCALE_NONE);
+	lv_area_t f;
+	lv_obj_get_coords(frame(), &f);
+	lv_draw_buf_t *shot = lv_snapshot_take(saver_obj(), LV_COLOR_FORMAT_RGB565);
+	assert(shot);
+#define SHOT(x, y) (((const uint16_t *)(const void *)(shot->data + (size_t)(y) * shot->header.stride))[x])
+	for (int side = 0; side < 4; side++) {
+		int inked = 0;
+		for (int i = radius; i < frame_side - radius; i++) {
+			int x = side == 0 ? f.x1 : side == 1 ? f.x2 : f.x1 + i, y = side == 2 ? f.y1 : side == 3 ? f.y2 : f.y1 + i;
+			int out_x = side == 0 ? x - 2 : side == 1 ? x + 2 : x, out_y = side == 2 ? y - 2 : side == 3 ? y + 2 : y;
+			inked += SHOT(x, y) != SHOT(out_x, out_y);
+		}
+		assert(inked > (frame_side - 2 * radius) * 9 / 10);
+	}
+#undef SHOT
+	lv_draw_buf_destroy(shot);
+}
+
 // What the page round the frame is: the player's blurred copy when it made
 // one the size of the screen, in Dark and Light; the palette's own colour in
 // the palettes; black otherwise.
@@ -1004,11 +1029,10 @@ int main(int argc, char **argv) {
 	assert(frame_job.pending && frame_job.requests == 1);
 	assert(strcmp(frame_job.path, player_path) == 0);
 	assert(frame_job.w == frame_side && frame_job.h == frame_side);
-	// ...and until it lands the player's sleeve stands in, never enlarged:
-	// one to one where it fits, brought down where it does not.
+	// ...and until it lands the player's sleeve stands in, at the size the
+	// copy will have.
 	if (sleeve <= frame_side) {
-		check_frame(sleeve, sleeve);
-		check_one_to_one(&player_cover);
+		check_stand_in();
 	} else {
 		int32_t scale = lv_image_get_scale(picture());
 		assert(scale < LV_SCALE_NONE);
@@ -1089,7 +1113,11 @@ int main(int argc, char **argv) {
 	tick();
 	assert(frame_job.requests == 4 && !frame_job.pending);
 	assert(lv_image_get_src(picture()) == &player_cover.dsc);
-	assert(lv_image_get_scale(picture()) <= LV_SCALE_NONE);
+	if (sleeve <= frame_side) {
+		check_stand_in();
+	} else {
+		assert(lv_image_get_scale(picture()) < LV_SCALE_NONE);
+	}
 	player_change_track("/mnt/sd/Music/Amnesiac/03 Pulk Pull Revolving Doors.flac", "Pulk/Pull Revolving Doors");
 	player_lands_art(sleeve, sleeve, 7);
 	tick();
@@ -1166,8 +1194,9 @@ int main(int argc, char **argv) {
 	 * at anything. */
 	screensaver_set_style(SCREENSAVER_STYLE_FRAMED);
 	assert(frame_job.pending && frame_job.requests == 8);
-	check_frame(sleeve <= frame_side ? sleeve : lv_obj_get_width(frame()),
-				sleeve <= frame_side ? sleeve : lv_obj_get_height(frame()));
+	if (sleeve <= frame_side) {
+		check_stand_in();
+	}
 	releases = frame_job.releases;
 	hide_now();
 	assert(frame_job.releases == releases + 1);

@@ -1153,6 +1153,8 @@ static const char *theme_tag(void) {
 		return "amber";
 	case THEME_KIND_OLED:
 		return "oled";
+	case THEME_KIND_IPOD:
+		return "ipod";
 	default:
 		return "dark";
 	}
