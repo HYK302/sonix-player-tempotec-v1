@@ -48,6 +48,10 @@ bool coverflow_is_open(void);
 // the sheets that has to stay in front is up.
 void coverflow_open(void);
 
+// The same from a row of a menu, which asks for it by name: whether or not the
+// pull from the edge is switched on. False when it cannot come up at all.
+bool coverflow_show(void);
+
 // The setting behind it. Off by default: it is a second way to reach the albums,
 // not a replacement for the list, and it costs a database of decoded covers.
 bool coverflow_enabled(void);

@@ -273,6 +273,7 @@ typedef enum {
 	LIBRARY_LIST_PLAYLIST,	 // one playlist's own table, in the order it was built
 	LIBRARY_LIST_YEARS,		 // distinct release years in the library, ascending
 	LIBRARY_LIST_MOST_PLAYED, // tracks ordered by play count, highest first
+	LIBRARY_LIST_COMPOSERS,
 } library_list_t;
 
 // Fills `out` with up to `max` names, in the collation's order (see above).
@@ -291,6 +292,10 @@ typedef enum {
 	// way library_search() matches. For the handles below only.
 	LIBRARY_FILTER_SEARCH,
 	LIBRARY_FILTER_YEAR,
+	LIBRARY_FILTER_COMPOSER,
+	// Albums only, and with no value: the records marked as compilations, and
+	// those credited to "Various Artists".
+	LIBRARY_FILTER_COMPILATION,
 } library_filter_t;
 
 // Streams the whole result set, sorted by the collation, one row per call:

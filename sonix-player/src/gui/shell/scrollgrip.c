@@ -126,10 +126,11 @@ static void take_hold(void) {
 	if (!styled) {
 		styled = true;
 		lv_style_init(&held_style);
-		lv_style_set_width(&held_style, 8);
+		lv_style_set_width(&held_style, theme_is_fixed() ? THEME_IPOD_SCROLLBAR_W : 8);
 		lv_style_set_bg_opa(&held_style, LV_OPA_COVER);
 	}
-	lv_style_set_bg_color(&held_style, theme()->accent);
+	// The iPod's keeps its shape when it is held, and only darkens.
+	lv_style_set_bg_color(&held_style, theme_is_fixed() ? lv_color_hex(0x5c6475) : theme()->accent);
 	lv_obj_add_style(page, &held_style, LV_PART_SCROLLBAR);
 	lv_obj_add_style(page, &held_style, LV_PART_SCROLLBAR | LV_STATE_SCROLLED);
 

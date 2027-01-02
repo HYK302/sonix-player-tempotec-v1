@@ -1735,10 +1735,12 @@ static void sheet_drag_end(void) {
 // stream. A file transfer keeps its existing ownership too. The setting is the
 // last word: without it there is no cover database and no carousel to bring
 // down.
-static bool sheet_may_open(void) {
-	return sheet && !sheet_open && coverflow_enabled() && !quickpanel_is_open() && !quickpanel_blocked() &&
+static bool sheet_has_room(void) {
+	return sheet && !sheet_open && !quickpanel_is_open() && !quickpanel_blocked() &&
 		   !usbdac_is_active() && !btreceiver_is_active();
 }
+
+static bool sheet_may_open(void) { return coverflow_enabled() && sheet_has_room(); }
 
 bool coverflow_is_open(void) { return sheet_open || sheet_dragging; }
 
@@ -1756,18 +1758,22 @@ void coverflow_drag_update(int dy) { sheet_drag_update(dy); }
 
 void coverflow_drag_end(void) { sheet_drag_end(); }
 
-void coverflow_open(void) {
-	if (!sheet_may_open()) {
-		return;
-	}
-	if (!sheet_prepare()) {
-		return;
+bool coverflow_show(void) {
+	if (!sheet_has_room() || !sheet_prepare()) {
+		return false;
 	}
 	sheet_open = true;
 	// From wherever the sheet waits in the arrangement in force now: the setting
 	// may have been switched since it was last put away.
 	lv_obj_set_y(sheet, parked_y());
 	sheet_slide_to(0, true);
+	return true;
+}
+
+void coverflow_open(void) {
+	if (coverflow_enabled()) {
+		coverflow_show();
+	}
 }
 
 // ---------------------------------------------------------------------------

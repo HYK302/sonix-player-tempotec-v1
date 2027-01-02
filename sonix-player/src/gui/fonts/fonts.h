@@ -72,7 +72,12 @@ extern lv_font_t font_ipod_head;   // the menus' title bar, bold
 extern lv_font_t font_ipod_title;  // Now Playing's title, bold
 extern lv_font_t font_ipod_artist; // ...its artist, regular
 extern lv_font_t font_ipod_clock;  // ...its two clocks, bold
-extern lv_font_t font_ipod_menu;   // a row of a menu, bold
+extern lv_font_t font_ipod_menu;   // a row of the main menu, bold
+extern lv_font_t font_ipod_row;	   // ...of every other menu, bold
+extern lv_font_t font_ipod_sub;	   // ...their title bar and the values in them, bold
+extern lv_font_t font_ipod_digits; // the stopwatch, bold
+extern lv_font_t font_ipod_dial;   // the screen lock's four digits, bold
+extern lv_font_t font_ipod_ask;	   // ...and the words under them, bold
 
 // Loads the faces and fills the objects above. Must run after lv_init() (it
 // uses LVGL's FreeType binding) and before the first widget is created.

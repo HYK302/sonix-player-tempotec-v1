@@ -219,17 +219,12 @@ static const char *more_addon_of(const char *label) {
 	return NULL;
 }
 
-// Whether the home screen shows Books where it would show Stream. The fixed
-// look's home screen never does, whatever was chosen for the tiled one.
-static bool more_books_on_home(void) { return !theme_is_fixed() && main_menu_books(); }
+// Whether the home screen shows Books where it would show Stream.
+static bool more_books_on_home(void) { return main_menu_books(); }
 
 static int more_entries_build(grid_entry_t *out, int max) {
 	int count = 0;
 	bool books_on_home = more_books_on_home();
-	// The fixed look's home screen has no place for Time: its first entry here.
-	if (theme_is_fixed() && count < max) {
-		out[count++] = (grid_entry_t){"time", &icon_time_menu, &time_screen, NULL};
-	}
 	int base_count = (int)(sizeof(MORE_ENTRIES) / sizeof(MORE_ENTRIES[0]));
 
 	for (int i = 0; i < base_count && count < max; i++) {
@@ -301,7 +296,7 @@ void morepage_init(gui_config_t *cfg) {
 	// compact, single-column list whose rows share the Settings list styling.
 	more_grid = gridpage_build(morepage_screen, cfg, entries, count, more_grid_columns(count), MORE_GRID_ROWS, true);
 	if (bp_is_tempotec_v1()) {
-		more_list = settingsrow_page(morepage_screen, cfg, theme_is_fixed() ? "extras" : "more");
+		more_list = settingsrow_page(morepage_screen, cfg, "more");
 		player_sheet_attach_drag(more_list, true);
 		more_list_add_entries(entries, count);
 	} else {

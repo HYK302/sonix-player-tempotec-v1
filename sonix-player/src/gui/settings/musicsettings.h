@@ -28,6 +28,19 @@ void musicsettings_set_main_tiles(const music_tile_id_t *active, int active_coun
 // on a long press. They are settings pages like any other -- switch_screen()
 // takes them.
 lv_obj_t *musicsettings_eq_screen(void);
+
+// The rest of its pages, for a menu that leads to them itself. NULL when the
+// module behind one is switched off.
+lv_obj_t *musicsettings_scan_screen(void);
+lv_obj_t *musicsettings_display_screen(void);
+lv_obj_t *musicsettings_balance_screen(void);
+lv_obj_t *musicsettings_volume_limit_screen(void);
+lv_obj_t *musicsettings_filter_screen(void);
+
+// On to the next choice of each, kept and heard at once.
+void musicsettings_next_replaygain(void);
+void musicsettings_next_soundcheck(void);
+
 lv_obj_t *musicsettings_mseb_screen(void);
 
 // Switches those two on or off from outside (the control centre's quick

@@ -111,6 +111,7 @@ bool mp4_tag_compilation(const mp4_file_t *m);
 int mp4_tag_advisory(const mp4_file_t *m);
 const char *mp4_tag_album(const mp4_file_t *m);
 const char *mp4_tag_genre(const mp4_file_t *m);
+const char *mp4_tag_composer(const mp4_file_t *m);
 int mp4_tag_year(const mp4_file_t *m);
 // The ©day atom as the file wrote it: "2026", "2026-03-12" or a moment with a
 // time on it. Empty string when absent, never NULL. `mp4_tag_year` is its

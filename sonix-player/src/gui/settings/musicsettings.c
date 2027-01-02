@@ -893,6 +893,28 @@ static void rg_pick_cb(lv_event_t *e) {
 	normalization_refresh_ui();
 }
 
+void musicsettings_next_replaygain(void) {
+	replaygain_mode_t mode = (replaygain_mode_t)((replaygain_mode() + 1) % (REPLAYGAIN_TRACK_WHEN_SHUFFLED + 1));
+	replaygain_set_mode(mode);
+	if (mode != REPLAYGAIN_OFF) {
+		config_set_int("audio", "replaygain_last", (long)mode);
+	}
+	config_save();
+	normalization_apply_to_loaded_track();
+	normalization_refresh_ui();
+}
+
+void musicsettings_next_soundcheck(void) {
+	soundcheck_mode_t mode = (soundcheck_mode_t)((soundcheck_mode() + 1) % (SOUNDCHECK_CONSISTENT + 1));
+	soundcheck_set_mode(mode);
+	if (mode != SOUNDCHECK_OFF) {
+		config_set_int("audio", "soundcheck_last", (long)mode);
+	}
+	config_save();
+	normalization_apply_to_loaded_track();
+	normalization_refresh_ui();
+}
+
 static void sc_toggle_cb(lv_event_t *e) {
 	(void)e;
 	bool on = lv_obj_has_state(sc_switch, LV_STATE_CHECKED);
@@ -2089,6 +2111,11 @@ static int rearrange_drag_grab_y = 0;
 static bool rearrange_drag_moved = false;
 
 lv_obj_t *musicsettings_library_screen(void) { return library_screen; }
+lv_obj_t *musicsettings_scan_screen(void) { return scan_screen; }
+lv_obj_t *musicsettings_display_screen(void) { return display_screen; }
+lv_obj_t *musicsettings_balance_screen(void) { return balance_screen; }
+lv_obj_t *musicsettings_volume_limit_screen(void) { return vlimit_screen; }
+lv_obj_t *musicsettings_filter_screen(void) { return dacfilter_screen; }
 lv_obj_t *musicsettings_rearrange_screen(void) { return rearrange_screen; }
 
 static int rearrange_count_in_use(void) {

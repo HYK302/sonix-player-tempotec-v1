@@ -38,6 +38,9 @@ bool wheel_dismiss(void);
 // chosen when it was left. For switcher_set_page_hook().
 void wheel_page_shown(lv_obj_t *screen, bool forward);
 
+// What lay over the page has gone without the page being told.
+void wheel_refresh(void);
+
 // The object chosen now, or NULL.
 lv_obj_t *wheel_chosen(void);
 

@@ -116,6 +116,9 @@ void back_btn_player_ink_inset(int inset);
 // an unlucky ordering can paint the chevron on the main menu for a frame.
 void back_btn_sync_visibility(void);
 
+// A page with a way back of its own, on which the chevron is never drawn.
+void switcher_no_chevron(lv_obj_t *screen);
+
 // Removes the chevron entirely until it is put back. For a page where touch
 // does not belong to LVGL -- Gearboy while a game runs: the arrow would only be
 // drawn, since the screen belongs to the emulator at that moment.

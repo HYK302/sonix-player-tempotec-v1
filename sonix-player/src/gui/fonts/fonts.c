@@ -194,6 +194,11 @@ lv_font_t font_ipod_title;
 lv_font_t font_ipod_artist;
 lv_font_t font_ipod_clock;
 lv_font_t font_ipod_menu;
+lv_font_t font_ipod_row;
+lv_font_t font_ipod_sub;
+lv_font_t font_ipod_digits;
+lv_font_t font_ipod_dial;
+lv_font_t font_ipod_ask;
 static lv_font_t lyrics_fonts[FONTS_TEXT_COUNT];
 
 typedef struct {
@@ -218,6 +223,9 @@ static const ui_font_t ui_fonts[] = {
 	{&font_ipod_bar, 13, true, 13, true},	   {&font_ipod_title, 16, true, 16, true},
 	{&font_ipod_artist, 13, false, 13, true}, {&font_ipod_clock, 12, true, 12, true},
 	{&font_ipod_menu, 20, true, 20, true},	   {&font_ipod_head, 15, true, 15, true},
+	{&font_ipod_row, 18, true, 18, true},	   {&font_ipod_sub, 14, true, 14, true},
+	{&font_ipod_digits, 42, true, 42, true},   {&font_ipod_dial, 28, true, 28, true},
+	{&font_ipod_ask, 17, true, 17, true},
 };
 
 #define UI_FONT_COUNT (sizeof(ui_fonts) / sizeof(ui_fonts[0]))

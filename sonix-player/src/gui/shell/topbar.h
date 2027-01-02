@@ -60,6 +60,9 @@ bool topbar_is_hidden(void);
 lv_obj_t *topbar_cover(void);
 void topbar_show_cover(int height);
 
+// Called when the bar is tapped and not pulled.
+void topbar_on_tap(void (*cb)(void));
+
 // Borrow a blurred player artwork image while the player is open; NULL restores
 // the normal themed bar. The caller must detach it before freeing the image.
 void topbar_set_player_frost(const lv_image_dsc_t *image);

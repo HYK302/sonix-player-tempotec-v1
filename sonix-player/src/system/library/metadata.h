@@ -9,6 +9,7 @@ typedef struct {
 	char album_artist[256]; // artist the album as a whole is credited to (TPE2 / ALBUMARTIST)
 	char album[256];
 	char genre[128];
+	char composer[256];
 	int track_number; // 0 if unknown
 	int disc_number;  // 0 if unknown, which is read as disc one; see below
 	int year;	  // 0 if unknown

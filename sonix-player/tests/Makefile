@@ -908,6 +908,27 @@ $(BUILD)/test_playbackstate: $(PLAYBACKSTATE_SRC) $(BUILD)/sqlite3_impl.o \
 	@mkdir -p $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(PLAYBACKSTATE_SRC) $(BUILD)/sqlite3_impl.o $(LDFLAGS) $(LDLIBS)
 
+# The lists of composers and of compilations, from a real scan.
+COMPOSERS_SRC = test_composers.c $(filter-out test_playbackstate.c,$(PLAYBACKSTATE_SRC))
+.PHONY: composers
+composers: $(BUILD)/test_composers
+	$(BUILD)/test_composers
+
+$(BUILD)/test_composers: $(COMPOSERS_SRC) $(BUILD)/sqlite3_impl.o $(ROOT)/src/system/library/library.h
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(COMPOSERS_SRC) $(BUILD)/sqlite3_impl.o $(LDFLAGS) $(LDLIBS)
+
+# The calendar and contact files of the card, and the clocks of other cities.
+PIM_SRC = test_pim.c $(ROOT)/src/system/pim/pimfile.c $(ROOT)/src/system/pim/calendardb.c \
+          $(ROOT)/src/system/pim/contactsdb.c $(ROOT)/src/system/pim/worldclock.c
+.PHONY: pim
+pim: $(BUILD)/test_pim
+	$(BUILD)/test_pim
+
+$(BUILD)/test_pim: $(PIM_SRC)
+	@mkdir -p $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ $(PIM_SRC) $(LDFLAGS) $(LDLIBS)
+
 # Heard podcast episodes against the real podcast.db: the marks themselves, the
 # sorted set the binary search reads, what survives a restart, and a card whose
 # database is deleted under the player. The card is a temporary directory; the

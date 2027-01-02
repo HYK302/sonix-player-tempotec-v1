@@ -457,6 +457,8 @@ void wheel_page_shown(lv_obj_t *screen, bool forward) {
 	settle_soon(); // the page fills itself as it comes up
 }
 
+void wheel_refresh(void) { settle_soon(); }
+
 lv_obj_t *wheel_chosen(void) { return chosen; }
 
 // A finger chooses what it taps, so that coming back finds it chosen.

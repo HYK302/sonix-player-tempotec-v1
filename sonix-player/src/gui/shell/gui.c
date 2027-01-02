@@ -24,6 +24,8 @@
 #include "src/gui/bluetooth/btsettings.h"
 #include "src/gui/library/cardmedia.h"
 #include "src/gui/shell/ipodhome.h"
+#include "src/gui/shell/ipodmenus.h"
+#include "src/gui/extras/screenlock.h"
 #include "src/gui/shell/wheel.h"
 #include "src/system/device/volumestep.h"
 #include "src/system/playback/device_state.h"
@@ -561,6 +563,26 @@ static bool wheel_is_covered(void) {
 static void key_async_cb(void *user_data) {
 	gui_key_t key = (gui_key_t)(uintptr_t)user_data;
 
+	// Behind the lock nothing of the pages is to be reached. The music is.
+	if (screenlock_is_up()) {
+		if (key == GUI_KEY_BACK || key == GUI_KEY_HOME || key == GUI_KEY_PLAYER) {
+			if (key == GUI_KEY_BACK && !wheel_is_covered()) {
+				screenlock_back();
+			}
+			return;
+		}
+		if (!wheel_is_covered() &&
+			(key == GUI_KEY_WHEEL_UP || key == GUI_KEY_WHEEL_DOWN || key == GUI_KEY_SELECT)) {
+			input_set_wheel(true);
+			if (key == GUI_KEY_SELECT) {
+				screenlock_select();
+			} else {
+				screenlock_turn(key == GUI_KEY_WHEEL_DOWN);
+			}
+			return;
+		}
+	}
+
 	if (key == GUI_KEY_WHEEL_UP || key == GUI_KEY_WHEEL_DOWN) {
 		bool up = key == GUI_KEY_WHEEL_UP;
 		bool turned = !wheel_is_covered() && wheel_turn(!up);
@@ -861,15 +883,13 @@ void gui_init(gui_config_t *cfg) {
 
 	wheel_init();
 	switcher_set_page_hook(page_shown);
-	cardmedia_screen = lv_obj_create(NULL);
-	cardmedia_init(cfg);
 	if (theme_is_fixed()) {
+		cardmedia_init(cfg);
 		ipodhome_init(cfg);
 	} else {
 		main_menu_init(cfg);
+		music_init(cfg);
 	}
-
-	music_init(cfg);
 	if (addons_enabled("coverflow")) {
 		coverflow_init(cfg);
 	}
@@ -951,7 +971,9 @@ void gui_init(gui_config_t *cfg) {
 		tapedeck_init(cfg);
 	}
 	weatherpage_init(cfg);
-	morepage_init(cfg);
+	if (!theme_is_fixed()) {
+		morepage_init(cfg);
+	}
 	textview_init(cfg); // before filespage: a text file tapped there opens here
 	pictureview_init(cfg); // likewise, for JPEG and PNG pictures
 	videoplayer_ui_init(cfg);
@@ -1022,7 +1044,7 @@ void gui_init(gui_config_t *cfg) {
 		medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, wireless_screen,
 		streaming_screen,		 radiopage_screen,	radiolist_screen,	radiosearch_screen,
 		morepage_screen,		 time_screen,		stream_screen,		weather_screen,
-		streamgenre_screen,	 cardmedia_screen,
+		streamgenre_screen,
 	};
 	for (size_t i = 0; i < sizeof(player_swipe_screens) / sizeof(player_swipe_screens[0]); i++) {
 		player_sheet_attach_drag(player_swipe_screens[i], true);
@@ -1046,7 +1068,7 @@ void gui_init(gui_config_t *cfg) {
 		radiopage_screen,  radiolist_screen, radiosearch_screen,
 		dlna_screen,	   sonixlink_screen,	 morepage_screen,	  gearboypage_screen,
 		petpage_screen,	   time_screen,			 timer_screen,		  alarms_screen,	alarmedit_screen,
-		stream_screen,	   weather_screen,		 streamgenre_screen,  cardmedia_screen,
+		stream_screen,	   weather_screen,		 streamgenre_screen,
 	};
 	for (size_t i = 0; i < sizeof(back_swipe_screens) / sizeof(back_swipe_screens[0]); i++) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);
@@ -1143,6 +1165,13 @@ void gui_init(gui_config_t *cfg) {
 	timeset_init(cfg);
 
 	chargeclock_init(cfg);
+
+	// The menus lead to everything above. The lock lies over all of it, and under
+	// the alarm.
+	if (theme_is_fixed()) {
+		ipodmenus_init(cfg);
+		screenlock_init(cfg);
+	}
 
 	// After every other card and panel of the top layer: it rings over them all.
 	timepage_ring_init(cfg);

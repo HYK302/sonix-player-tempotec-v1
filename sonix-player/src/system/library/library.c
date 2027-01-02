@@ -180,6 +180,14 @@ static const char *const SCHEMA[] = {
 	"CREATE TABLE IF NOT EXISTS ARTIST_LINK(path TEXT COLLATE NOCASE, artist TEXT COLLATE NOCASE)",
 	"CREATE TABLE IF NOT EXISTS GENRE_LINK(path TEXT COLLATE NOCASE, genre TEXT COLLATE NOCASE)",
 
+	// Local: who wrote each track, and which tracks are marked as part of a
+	// compilation. The stock tables have no column for either, so a track has a
+	// row here or it does not.
+	"CREATE TABLE IF NOT EXISTS COMPOSER_TABLE(id INT, composer TEXT COLLATE NOCASE, character TEXT COLLATE NOCASE,"
+	" cn INT, sortkey TEXT, PRIMARY KEY(composer))",
+	"CREATE TABLE IF NOT EXISTS COMPOSER_LINK(path TEXT COLLATE NOCASE, composer TEXT COLLATE NOCASE)",
+	"CREATE TABLE IF NOT EXISTS COMPILATION_LINK(path TEXT COLLATE NOCASE PRIMARY KEY)",
+
 	// Local: the settings the index was last filed under (rules_signature()),
 	// one row. A database without it was filed with nothing split or joined.
 	"CREATE TABLE IF NOT EXISTS ORGANIZE_STATE(id INT PRIMARY KEY, rules TEXT)",
@@ -244,6 +252,8 @@ static const char *const SCHEMA_INDEXES[] = {
 	"CREATE INDEX IF NOT EXISTS artist_link_path_idx ON ARTIST_LINK(path)",
 	"CREATE INDEX IF NOT EXISTS genre_link_name_idx ON GENRE_LINK(genre)",
 	"CREATE INDEX IF NOT EXISTS genre_link_path_idx ON GENRE_LINK(path)",
+	"CREATE INDEX IF NOT EXISTS composer_link_name_idx ON COMPOSER_LINK(composer)",
+	"CREATE INDEX IF NOT EXISTS composer_link_path_idx ON COMPOSER_LINK(path)",
 };
 
 // Built only once every row has a key: an index on a column that is still half
@@ -1207,6 +1217,7 @@ static const struct {
 	{"ALBUM_ARTIST_TABLE", "album_artist"},
 	{"GENRE_TABLE", "genre"},
 	{"ALBUM_GROUP_TABLE", "album"},
+	{"COMPOSER_TABLE", "composer"},
 };
 
 // Whether anything is still without a key. Cheap whatever the library's size:
@@ -1676,6 +1687,8 @@ static const char *filter_column(library_filter_t filter) {
 		return "genre";
 	case LIBRARY_FILTER_YEAR:
 		return "year";
+	case LIBRARY_FILTER_COMPOSER:
+		return "composer";
 	default:
 		return NULL;
 	}
@@ -1697,6 +1710,8 @@ static const char *filter_where(library_filter_t filter) {
 		return genre_links ? "(genre=?1 OR path IN (SELECT path FROM GENRE_LINK WHERE genre=?1))" : "genre=?1";
 	case LIBRARY_FILTER_YEAR:
 		return "year = CAST(?1 AS INT) AND year > 0";
+	case LIBRARY_FILTER_COMPOSER:
+		return "path IN (SELECT path FROM COMPOSER_LINK WHERE composer=?1)";
 	default:
 		return NULL;
 	}
@@ -2591,6 +2606,17 @@ static void list_sql(char *sql, size_t size, const char *select, library_list_t 
 		return;
 	}
 
+	// The records by several hands. Which they are is said by their files, in a
+	// flag of its own, or by whose the record is said to be.
+	if (kind == LIBRARY_LIST_ALBUMS && filter == LIBRARY_FILTER_COMPILATION) {
+		snprintf(sql, size,
+				 "SELECT %s FROM ALBUM_GROUP_TABLE g WHERE album <> '' AND (album, album_key) IN"
+				 " (SELECT album, album_key FROM MEDIA_TABLE WHERE path IN (SELECT path FROM COMPILATION_LINK)"
+				 " OR album_artist IN ('Various Artists', 'Various', 'V.A.', 'VA')) ORDER BY %s",
+				 select, list_uses_sortkey(kind) ? "sortkey" : "album COLLATE listorder");
+		return;
+	}
+
 	// One artist's or one genre's records, rather than their tracks: the album
 	// list narrowed to the albums with at least one track of theirs.
 	// ALBUM_GROUP_TABLE holds the albums and their sort keys, and which of them
@@ -2599,7 +2625,7 @@ static void list_sql(char *sql, size_t size, const char *select, library_list_t 
 	// a lookup and not a scan.
 	if (kind == LIBRARY_LIST_ALBUMS && col && value &&
 		(filter == LIBRARY_FILTER_ARTIST || filter == LIBRARY_FILTER_ALBUM_ARTIST || filter == LIBRARY_FILTER_GENRE ||
-		 filter == LIBRARY_FILTER_YEAR)) {
+		 filter == LIBRARY_FILTER_YEAR || filter == LIBRARY_FILTER_COMPOSER)) {
 		const char *by_date = order == LIBRARY_ORDER_YEAR		 ? YEAR_KEY_UP(ALBUM_GROUP_RELEASED) ", "
 							  : order == LIBRARY_ORDER_YEAR_DESC ? YEAR_KEY_DOWN(ALBUM_GROUP_RELEASED) ", "
 																 : "";
@@ -2659,8 +2685,9 @@ static void list_sql(char *sql, size_t size, const char *select, library_list_t 
 		{"ARTIST_TABLE", "artist"},
 		{"ALBUM_ARTIST_TABLE", "album_artist"},
 		{"GENRE_TABLE", "genre"},
+		[LIBRARY_LIST_COMPOSERS] = {"COMPOSER_TABLE", "composer"}, // the ones between are dealt with above
 	};
-	if (kind < 0 || kind >= (int)(sizeof(SOURCES) / sizeof(SOURCES[0]))) {
+	if (kind < 0 || kind >= (int)(sizeof(SOURCES) / sizeof(SOURCES[0])) || !SOURCES[kind].table) {
 		sql[0] = '\0';
 		return;
 	}
@@ -2711,6 +2738,8 @@ static const char *row_by_id_sql(library_list_t kind, const char *value, char *o
 		return "SELECT album_artist, NULL, NULL FROM ALBUM_ARTIST_TABLE WHERE rowid=?";
 	case LIBRARY_LIST_GENRES:
 		return "SELECT genre, NULL, NULL FROM GENRE_TABLE WHERE rowid=?";
+	case LIBRARY_LIST_COMPOSERS:
+		return "SELECT composer, NULL, NULL FROM COMPOSER_TABLE WHERE rowid=?";
 	case LIBRARY_LIST_YEARS:
 		return "SELECT CAST(year AS TEXT), NULL, NULL FROM MEDIA_TABLE WHERE rowid=?";
 	case LIBRARY_LIST_FAVOURITES:
@@ -2735,6 +2764,8 @@ static const char *name_column(library_list_t kind) {
 		return "album_artist";
 	case LIBRARY_LIST_GENRES:
 		return "genre";
+	case LIBRARY_LIST_COMPOSERS:
+		return "composer";
 	default:
 		return "name";
 	}
@@ -2759,7 +2790,7 @@ library_index_t *library_index_open(library_list_t kind, library_filter_t filter
 				 (kind == LIBRARY_LIST_TRACKS ||
 				  (kind == LIBRARY_LIST_ALBUMS &&
 				   (filter == LIBRARY_FILTER_ARTIST || filter == LIBRARY_FILTER_ALBUM_ARTIST ||
-					filter == LIBRARY_FILTER_GENRE || filter == LIBRARY_FILTER_YEAR)));
+					filter == LIBRARY_FILTER_GENRE || filter == LIBRARY_FILTER_YEAR || filter == LIBRARY_FILTER_COMPOSER)));
 	// A search binds the pattern the value becomes, not the value.
 	char pattern[2 * 256 + 3];
 	if (filter == LIBRARY_FILTER_SEARCH) {
@@ -3188,6 +3219,9 @@ int library_index_find_name(const library_index_t *ix, const char *name) {
 		break;
 	case LIBRARY_LIST_GENRES:
 		sql = "SELECT rowid FROM GENRE_TABLE WHERE genre = ?1";
+		break;
+	case LIBRARY_LIST_COMPOSERS:
+		sql = "SELECT rowid FROM COMPOSER_TABLE WHERE composer = ?1";
 		break;
 	case LIBRARY_LIST_YEARS:
 		sql = "SELECT MIN(rowid) FROM MEDIA_TABLE WHERE year = CAST(?1 AS INT) AND year > 0";
@@ -3958,6 +3992,9 @@ static sqlite3_stmt *stmt_album_artist;
 static sqlite3_stmt *stmt_album_group;
 static sqlite3_stmt *stmt_artist_link;
 static sqlite3_stmt *stmt_genre_link;
+static sqlite3_stmt *stmt_composer;
+static sqlite3_stmt *stmt_composer_link;
+static sqlite3_stmt *stmt_compilation;
 
 static void finalize_statements(void) {
 	sqlite3_finalize(stmt_track);
@@ -3968,9 +4005,13 @@ static void finalize_statements(void) {
 	sqlite3_finalize(stmt_album_group);
 	sqlite3_finalize(stmt_artist_link);
 	sqlite3_finalize(stmt_genre_link);
+	sqlite3_finalize(stmt_composer);
+	sqlite3_finalize(stmt_composer_link);
+	sqlite3_finalize(stmt_compilation);
 	sqlite3_finalize(stmt_indexed);
 	stmt_track = stmt_album = stmt_artist = stmt_genre = stmt_album_artist = stmt_album_group = NULL;
 	stmt_artist_link = stmt_genre_link = NULL;
+	stmt_composer = stmt_composer_link = stmt_compilation = NULL;
 	stmt_indexed = NULL;
 }
 
@@ -3981,10 +4022,11 @@ static bool prepare_statements(void) {
 		"INSERT OR IGNORE INTO ALBUM_TABLE(id,album,character,cn,sortkey) VALUES(0,?,?,?,?)",
 		"INSERT OR IGNORE INTO ARTIST_TABLE(id,artist,character,cn,sortkey) VALUES(0,?,?,?,?)",
 		"INSERT OR IGNORE INTO GENRE_TABLE(id,genre,character,cn,sortkey) VALUES(0,?,?,?,?)",
+		"INSERT OR IGNORE INTO COMPOSER_TABLE(id,composer,character,cn,sortkey) VALUES(0,?,?,?,?)",
 	};
 
-	sqlite3_stmt **targets[] = {&stmt_album, &stmt_artist, &stmt_genre};
-	for (int i = 0; i < 3; i++) {
+	sqlite3_stmt **targets[] = {&stmt_album, &stmt_artist, &stmt_genre, &stmt_composer};
+	for (size_t i = 0; i < sizeof(targets) / sizeof(targets[0]); i++) {
 		if (sqlite3_prepare_v2(db, LOOKUP_SQL[i], -1, targets[i], NULL) != SQLITE_OK) {
 			fprintf(stderr, "library: prepare failed: %s\n", sqlite3_errmsg(db));
 			return false;
@@ -4007,7 +4049,11 @@ static bool prepare_statements(void) {
 	if (sqlite3_prepare_v2(db, "INSERT INTO ARTIST_LINK(path,artist) VALUES(?,?)", -1, &stmt_artist_link, NULL) !=
 			SQLITE_OK ||
 		sqlite3_prepare_v2(db, "INSERT INTO GENRE_LINK(path,genre) VALUES(?,?)", -1, &stmt_genre_link, NULL) !=
-			SQLITE_OK) {
+			SQLITE_OK ||
+		sqlite3_prepare_v2(db, "INSERT INTO COMPOSER_LINK(path,composer) VALUES(?,?)", -1, &stmt_composer_link,
+						   NULL) != SQLITE_OK ||
+		sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO COMPILATION_LINK(path) VALUES(?)", -1, &stmt_compilation,
+						   NULL) != SQLITE_OK) {
 		return false;
 	}
 
@@ -4169,6 +4215,16 @@ static void insert_track(const char *path, const char *filename, const song_meta
 				 rules.exception_count);
 	lookup_names(stmt_genre, stmt_genre_link, path, tags->genre, rules.genre_separators, NULL, 0);
 	run_lookup(stmt_album_artist, album_artist);
+	if (tags->composer[0]) {
+		run_lookup(stmt_composer, tags->composer);
+		link_insert(stmt_composer_link, path, tags->composer);
+	}
+	if (tags->compilation && stmt_compilation) {
+		sqlite3_reset(stmt_compilation);
+		sqlite3_bind_text(stmt_compilation, 1, path, -1, SQLITE_TRANSIENT);
+		sqlite3_step(stmt_compilation);
+		sqlite3_reset(stmt_compilation);
+	}
 
 	// And the album as this player lists it: its name and whose it is.
 	if (stmt_album_group && tags->album[0]) {
@@ -4946,6 +5002,9 @@ static void full_scan_run(void) {
 	exec("DELETE FROM GENRE_TABLE");
 	exec("DELETE FROM ARTIST_LINK");
 	exec("DELETE FROM GENRE_LINK");
+	exec("DELETE FROM COMPOSER_TABLE");
+	exec("DELETE FROM COMPOSER_LINK");
+	exec("DELETE FROM COMPILATION_LINK");
 	exec("DELETE FROM FOLDER_TABLE");
 	exec("DELETE FROM CUE_STATE");
 	// Emptying the tables restarts the row ids at one, so anything holding
@@ -5705,6 +5764,10 @@ static int walk_gone_rows(const walk_t *w) {
 static void prune_links(void) {
 	exec("DELETE FROM ARTIST_LINK WHERE NOT EXISTS (SELECT 1 FROM MEDIA_TABLE m WHERE m.path = ARTIST_LINK.path)");
 	exec("DELETE FROM GENRE_LINK WHERE NOT EXISTS (SELECT 1 FROM MEDIA_TABLE m WHERE m.path = GENRE_LINK.path)");
+	exec("DELETE FROM COMPOSER_LINK WHERE NOT EXISTS"
+		 " (SELECT 1 FROM MEDIA_TABLE m WHERE m.path = COMPOSER_LINK.path)");
+	exec("DELETE FROM COMPILATION_LINK WHERE NOT EXISTS"
+		 " (SELECT 1 FROM MEDIA_TABLE m WHERE m.path = COMPILATION_LINK.path)");
 }
 
 // The names nothing is filed under any more. Each check is a lookup on the
@@ -5716,6 +5779,8 @@ static void prune_names(void) {
 		 " (SELECT 1 FROM MEDIA_TABLE m WHERE m.album_artist = ALBUM_ARTIST_TABLE.album_artist)");
 	exec("DELETE FROM GENRE_TABLE WHERE NOT EXISTS (SELECT 1 FROM MEDIA_TABLE m WHERE m.genre = GENRE_TABLE.genre)"
 		 " AND NOT EXISTS (SELECT 1 FROM GENRE_LINK l WHERE l.genre = GENRE_TABLE.genre)");
+	exec("DELETE FROM COMPOSER_TABLE WHERE NOT EXISTS"
+		 " (SELECT 1 FROM COMPOSER_LINK l WHERE l.composer = COMPOSER_TABLE.composer)");
 	exec("DELETE FROM ALBUM_TABLE WHERE NOT EXISTS (SELECT 1 FROM MEDIA_TABLE m WHERE m.album = ALBUM_TABLE.album)");
 	exec("DELETE FROM ALBUM_GROUP_TABLE WHERE NOT EXISTS (SELECT 1 FROM MEDIA_TABLE m WHERE m.album = "
 		 "ALBUM_GROUP_TABLE.album AND m.album_key = ALBUM_GROUP_TABLE.album_key)");
@@ -5803,6 +5868,8 @@ static int forget_file(const char *file) {
 		"DELETE FROM MEDIA_TABLE WHERE path = ?1 OR (path >= ?1 || '?track=' AND path < ?1 || '?track>')",
 		"DELETE FROM ARTIST_LINK WHERE path = ?1 OR (path >= ?1 || '?track=' AND path < ?1 || '?track>')",
 		"DELETE FROM GENRE_LINK WHERE path = ?1 OR (path >= ?1 || '?track=' AND path < ?1 || '?track>')",
+		"DELETE FROM COMPOSER_LINK WHERE path = ?1 OR (path >= ?1 || '?track=' AND path < ?1 || '?track>')",
+		"DELETE FROM COMPILATION_LINK WHERE path = ?1 OR (path >= ?1 || '?track=' AND path < ?1 || '?track>')",
 	};
 	int tracks = 0;
 	pthread_mutex_lock(&db_lock);

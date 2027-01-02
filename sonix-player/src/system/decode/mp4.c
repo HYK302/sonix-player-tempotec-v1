@@ -107,6 +107,7 @@ struct mp4_file {
 	int freeform_advisory; // ----:ITUNESADVISORY, used when rtng is absent
 	char album[256];
 	char genre[128];
+	char composer[256];
 	int year;
 	char date[40]; // the ©day atom whole ("2026-03-12"), not just its year
 	int track_number;
@@ -702,6 +703,9 @@ static void parse_ilst(mp4_file_t *m, const box_t *ilst) {
 			break;
 		case FOURCC(0xA9, 'g', 'e', 'n'):
 			copy_text(m->genre, sizeof(m->genre), value, value_len);
+			break;
+		case FOURCC(0xA9, 'w', 'r', 't'):
+			copy_text(m->composer, sizeof(m->composer), value, value_len);
 			break;
 		case FOURCC(0xA9, 'l', 'y', 'r'):
 			if (!m->lyrics && value_len > 0) {
@@ -1664,6 +1668,7 @@ int mp4_tag_advisory(const mp4_file_t *m) {
 }
 const char *mp4_tag_album(const mp4_file_t *m) { return m ? m->album : ""; }
 const char *mp4_tag_genre(const mp4_file_t *m) { return m ? m->genre : ""; }
+const char *mp4_tag_composer(const mp4_file_t *m) { return m ? m->composer : ""; }
 int mp4_tag_year(const mp4_file_t *m) { return m ? m->year : 0; }
 const char *mp4_tag_date(const mp4_file_t *m) { return m ? m->date : ""; }
 

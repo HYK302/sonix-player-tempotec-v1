@@ -20,4 +20,7 @@ void systempage_init(gui_config_t *cfg);
 // options entry.
 bool systempage_devoptions_unlocked(void);
 
+// Asks twice, then puts the player back as it came. The card is left alone.
+void systempage_factory_reset(void);
+
 #endif /* SYSTEMPAGE_H */

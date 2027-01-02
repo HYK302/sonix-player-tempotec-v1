@@ -25,6 +25,7 @@
 
 static int back_btn_size = BACK_BTN_SIZE;
 static lv_obj_t *back_btn;
+static bool page_has_no_chevron(lv_obj_t *screen);
 static lv_obj_t *back_btn_icon;
 
 // Chevron colour state: white only when it sits over the player's dark
@@ -364,7 +365,8 @@ static void back_underlay_build(void) {
 	// drag lands on it -- every page except the main menu has one. The global
 	// floating button is busy riding the page being dragged, so the underlay
 	// carries a plain copy at the same spot.
-	if (target != main_menu_screen && !(going_to_player && player_hides_chevron())) {
+	bool bare = going_to_player ? player_hides_chevron() : page_has_no_chevron(target);
+	if (target != main_menu_screen && !bare) {
 		lv_obj_t *chevron = lv_image_create(back_underlay);
 		lv_image_set_src(chevron, &icon_chevron_left);
 		// The same two placements as place_back_btn(): the player's own offset
@@ -652,7 +654,22 @@ static lv_obj_t *chevron_hidden_on;
 // The pages the chevron is never drawn on: the main menu has nowhere to go
 // back to, the scan pages exit through their own buttons, and a page showing
 // a dialog with a close button already has its way out.
+#define NO_CHEVRON_MAX 48
+static lv_obj_t *no_chevron[NO_CHEVRON_MAX];
+static int no_chevron_count;
+
+void switcher_no_chevron(lv_obj_t *screen) {
+	if (no_chevron_count < NO_CHEVRON_MAX) {
+		no_chevron[no_chevron_count++] = screen;
+	}
+}
+
 static bool page_has_no_chevron(lv_obj_t *screen) {
+	for (int i = 0; i < no_chevron_count; i++) {
+		if (no_chevron[i] == screen) {
+			return true;
+		}
+	}
 	return screen == main_menu_screen || screen == libraryscan_screen || screen == audiobookscan_screen ||
 		   (screen && screen == chevron_hidden_on);
 }

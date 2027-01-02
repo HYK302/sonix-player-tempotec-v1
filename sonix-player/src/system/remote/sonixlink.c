@@ -779,6 +779,7 @@ static bool hash_index(const char *path, uint64_t *out) {
 	static const char *const TABLES[] = {
 		"MEDIA_TABLE", "ALBUM_TABLE", "ALBUM_GROUP_TABLE", "ARTIST_TABLE",
 		"ALBUM_ARTIST_TABLE", "GENRE_TABLE", "ARTIST_LINK", "GENRE_LINK",
+		"COMPOSER_TABLE", "COMPOSER_LINK", "COMPILATION_LINK",
 	};
 	uint64_t total = FNV_OFFSET;
 	bool ok = true;

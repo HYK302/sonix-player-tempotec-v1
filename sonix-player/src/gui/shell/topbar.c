@@ -1146,6 +1146,10 @@ static void bar_sheet_open(void) {
 	}
 }
 
+static void (*tap_cb)(void);
+
+void topbar_on_tap(void (*cb)(void)) { tap_cb = cb; }
+
 static void topbar_drag_cb(lv_event_t *e) {
 	static lv_point_t start;
 	static bool tracking;
@@ -1208,6 +1212,8 @@ static void topbar_drag_cb(lv_event_t *e) {
 		// where it landed.
 		if (dy >= FLICK_OPEN_PX) {
 			bar_sheet_open();
+		} else if (tap_cb && code == LV_EVENT_RELEASED && LV_ABS(dy) < 8 && LV_ABS(p.x - start.x) < 8) {
+			tap_cb();
 		}
 	}
 }

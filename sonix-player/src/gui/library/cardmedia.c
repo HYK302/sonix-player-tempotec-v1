@@ -8,46 +8,76 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-#include "src/gui/fonts/fonts.h"
 #include "src/gui/library/pictureview.h"
-#include "src/gui/nowplaying/player.h"
-#include "src/gui/shell/icons.h"
-#include "src/gui/shell/settingsrow.h"
+#include "src/gui/shell/ipodmenu.h"
 #include "src/gui/shell/switcher.h"
-#include "src/gui/shell/theme.h"
 #include "src/gui/video/videoplayer_ui.h"
 #include "src/system/core/lang.h"
 
 #define ENTRIES_MAX 500
 #define DEPTH_MAX 4
-#define ROW_H 44
 
-lv_obj_t *cardmedia_screen;
-
-static const char *const VIDEO_FOLDERS[] = {"Videos", "Video", "Movies", NULL};
-static const char *const PHOTO_FOLDERS[] = {"Photos", "Pictures", "DCIM", NULL};
 // What the two players behind this page can open: see filespage.c.
 static const char *const VIDEO_TYPES[] = {"mpg", "mpeg", "mpe", "mpv", "m1v", NULL};
 static const char *const PHOTO_TYPES[] = {"png", "jpg", "jpeg", NULL};
+static const char *const LIST_TYPES[] = {"m3u", "m3u8", NULL};
 
-static gui_config_t *page_cfg;
-static lv_obj_t *page_title;
-static lv_obj_t *list;
+// The folders of each kind, in the card's root and in its Videos folder.
+static const struct {
+	const char *title;
+	const char *const *types;
+	const char *folders[4];
+} KINDS[] = {
+	[CARDMEDIA_MOVIES] = {"movies", VIDEO_TYPES, {"Movies"}},
+	[CARDMEDIA_RENTALS] = {"rentals", VIDEO_TYPES, {"Rentals"}},
+	[CARDMEDIA_TV_SHOWS] = {"tv_shows", VIDEO_TYPES, {"TV Shows", "TV"}},
+	[CARDMEDIA_MUSIC_VIDEOS] = {"music_videos", VIDEO_TYPES, {"Music Videos"}},
+	[CARDMEDIA_VIDEO_PLAYLISTS] = {"video_playlists", LIST_TYPES, {"Video Playlists"}},
+	[CARDMEDIA_PHOTOS] = {"photos", PHOTO_TYPES, {"Photos", "Pictures", "DCIM"}},
+};
+#define KIND_COUNT ((int)(sizeof(KINDS) / sizeof(KINDS[0])))
+
+// The page itself, and the one a playlist on it opens.
+typedef struct {
+	lv_obj_t *screen;
+	ipodmenu_t *menu;
+	char *files[ENTRIES_MAX];
+	int count;
+} shelf_t;
+
+static shelf_t shelf, inside;
+static const char *root;
 static cardmedia_kind_t shown;
-static char *files[ENTRIES_MAX];
-static int file_count;
 
 static const char *name_of(const char *path) {
 	const char *slash = strrchr(path, '/');
 	return slash ? slash + 1 : path;
 }
 
-static bool is_wanted(const char *name) {
-	const char *const *types = shown == CARDMEDIA_VIDEOS ? VIDEO_TYPES : PHOTO_TYPES;
+static bool is_type(const char *name, const char *const *types) {
 	const char *dot = strrchr(name, '.');
 	for (int i = 0; dot && types[i]; i++) {
 		if (strcasecmp(dot + 1, types[i]) == 0) {
 			return true;
+		}
+	}
+	return false;
+}
+
+static void keep(shelf_t *s, const char *path) {
+	char *copy = s->count < ENTRIES_MAX ? strdup(path) : NULL;
+	if (copy) {
+		s->files[s->count++] = copy;
+	}
+}
+
+// A folder that has a row of its own in the menu.
+static bool is_other_kind(const char *name) {
+	for (int k = 0; k < KIND_COUNT; k++) {
+		for (int i = 0; k != CARDMEDIA_MOVIES && i < 4 && KINDS[k].folders[i]; i++) {
+			if (strcasecmp(name, KINDS[k].folders[i]) == 0) {
+				return true;
+			}
 		}
 	}
 	return false;
@@ -59,22 +89,20 @@ static void read_folder(const char *folder, int depth) {
 		return;
 	}
 	struct dirent *entry;
-	while (file_count < ENTRIES_MAX && (entry = readdir(dir))) {
+	while (shelf.count < ENTRIES_MAX && (entry = readdir(dir))) {
 		char path[PATH_MAX];
 		if (entry->d_name[0] == '.' ||
 			snprintf(path, sizeof(path), "%s/%s", folder, entry->d_name) >= (int)sizeof(path)) {
 			continue;
 		}
 		// A name with a type is a file, and only the others are asked about.
-		if (is_wanted(entry->d_name)) {
-			char *copy = strdup(path);
-			if (copy) {
-				files[file_count++] = copy;
-			}
+		if (is_type(entry->d_name, KINDS[shown].types)) {
+			keep(&shelf, path);
 			continue;
 		}
 		struct stat st;
-		if (depth < DEPTH_MAX && stat(path, &st) == 0 && S_ISDIR(st.st_mode)) {
+		if (depth < DEPTH_MAX && stat(path, &st) == 0 && S_ISDIR(st.st_mode) &&
+			!(shown == CARDMEDIA_MOVIES && is_other_kind(entry->d_name))) {
 			read_folder(path, depth + 1);
 		}
 	}
@@ -87,75 +115,98 @@ static int by_name(const void *a, const void *b) {
 	return order ? order : strcmp(x, y);
 }
 
-static void row_clicked_cb(lv_event_t *e) {
-	if (player_sheet_drag_active() || switcher_back_drag_active()) {
-		return; // a swipe across the row, not a tap on it
-	}
-	int index = (int)(intptr_t)lv_event_get_user_data(e);
-	if (index >= file_count) {
-		return;
-	}
-	bool opened = shown == CARDMEDIA_VIDEOS ? videoplayer_ui_open(files[index]) : pictureview_open(files[index]);
+static void play(const char *path) {
+	bool opened = shown == CARDMEDIA_PHOTOS ? pictureview_open(path) : videoplayer_ui_open(path);
 	if (!opened) {
 		gui_notify_popup("files_text_unreadable");
 	}
 }
 
-static void row_build(int index) {
-	lv_obj_t *row = lv_btn_create(list);
-	lv_obj_set_size(row, lv_pct(100), ROW_H);
-	lv_obj_add_style(row, &theme_style_card, 0);
-	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(row, 8, 0);
-	lv_obj_set_style_border_width(row, 0, 0);
-	lv_obj_set_style_shadow_width(row, 0, 0);
-	lv_obj_set_style_pad_hor(row, 8, 0);
-	lv_obj_set_style_pad_ver(row, 2, 0);
-	lv_obj_set_event_bubble(row, true);
-	lv_obj_add_event_cb(row, row_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)index);
-
-	char text[NAME_MAX + 1];
-	snprintf(text, sizeof(text), "%s", name_of(files[index]));
-	char *dot = strrchr(text, '.');
-	if (dot && dot != text) {
-		*dot = '\0';
+static void empty(shelf_t *s) {
+	while (s->count > 0) {
+		free(s->files[--s->count]);
 	}
-	lv_obj_t *label = lv_label_create(row);
-	lv_label_set_text(label, text);
-	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
-	lv_obj_set_size(label, lv_pct(100), lv_font_get_line_height(&font_ui_22));
-	lv_obj_add_style(label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(label, &font_ui_22, 0);
-	lv_obj_align(label, LV_ALIGN_LEFT_MID, 0, 0);
+	ipodmenu_clear(s->menu);
 }
 
-static void rebuild(void) {
-	while (file_count > 0) {
-		free(files[--file_count]);
+static void name_shown(const char *path, char *out, size_t size) {
+	snprintf(out, size, "%s", name_of(path));
+	char *dot = strrchr(out, '.');
+	if (dot && dot != out) {
+		*dot = '\0';
 	}
-	lv_obj_clean(list);
+}
 
-	const char *const *folders = shown == CARDMEDIA_VIDEOS ? VIDEO_FOLDERS : PHOTO_FOLDERS;
-	const char *root = page_cfg->sd_root_path ? page_cfg->sd_root_path : "";
-	for (int i = 0; folders[i]; i++) {
-		char folder[PATH_MAX];
-		if (snprintf(folder, sizeof(folder), "%s/%s", root, folders[i]) < (int)sizeof(folder)) {
-			read_folder(folder, 0);
+static void fill(shelf_t *s, void (*pick)(int id)) {
+	for (int i = 0; i < s->count; i++) {
+		char text[NAME_MAX + 1];
+		name_shown(s->files[i], text, sizeof(text));
+		ipodmenu_add_text(s->menu, text, NULL, pick, i);
+	}
+}
+
+static void inside_picked(int id) { play(inside.files[id]); }
+
+// A playlist's own lines: paths, from its folder or from the card's root.
+static void open_playlist(const char *path) {
+	empty(&inside);
+	FILE *f = fopen(path, "r");
+	char line[PATH_MAX];
+	while (f && fgets(line, sizeof(line), f)) {
+		char *text = strncmp(line, "\xEF\xBB\xBF", 3) == 0 ? line + 3 : line;
+		text[strcspn(text, "\r\n")] = '\0';
+		for (char *p = text; *p; p++) {
+			*p = *p == '\\' ? '/' : *p;
+		}
+		if (text[0] == '#' || !is_type(text, VIDEO_TYPES)) {
+			continue;
+		}
+		char full[PATH_MAX];
+		int wrote = text[0] == '/' ? snprintf(full, sizeof(full), "%s%s", root, text)
+								   : snprintf(full, sizeof(full), "%.*s%s", (int)(name_of(path) - path), path, text);
+		if (wrote < (int)sizeof(full)) {
+			keep(&inside, full);
 		}
 	}
-	qsort(files, (size_t)file_count, sizeof(files[0]), by_name);
-	for (int i = 0; i < file_count; i++) {
-		row_build(i);
+	if (f) {
+		fclose(f);
 	}
-	if (file_count == 0) {
-		lv_obj_t *note = lv_label_create(list);
-		lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
-		lv_obj_set_width(note, lv_pct(100));
-		lv_label_set_text(note, tr(shown == CARDMEDIA_VIDEOS ? "videos_empty" : "photos_empty"));
-		lv_obj_set_style_text_align(note, LV_TEXT_ALIGN_CENTER, 0);
-		lv_obj_set_style_pad_top(note, 50, 0);
-		lv_obj_add_style(note, &theme_style_text_dim, 0);
-		lv_obj_set_style_text_font(note, &font_ui_22, 0);
+	char title[NAME_MAX + 1];
+	name_shown(path, title, sizeof(title));
+	ipodmenu_set_title(inside.menu, title);
+	fill(&inside, inside_picked);
+	ipodmenu_set_note(inside.menu, inside.count ? NULL : tr("video_playlist_empty"));
+	switch_screen(inside.screen);
+}
+
+static void picked(int id) {
+	if (shown == CARDMEDIA_VIDEO_PLAYLISTS) {
+		open_playlist(shelf.files[id]);
+	} else {
+		play(shelf.files[id]);
+	}
+}
+
+static void read_named(const char *folder) {
+	char path[PATH_MAX];
+	if (snprintf(path, sizeof(path), "%s/%s", root, folder) < (int)sizeof(path)) {
+		read_folder(path, 0);
+	}
+}
+
+static void read_kind(void) {
+	if (shown == CARDMEDIA_MOVIES) {
+		read_named("Videos"); // loose ones, and every folder that is not another kind's
+		read_named("Video");
+	}
+	for (int i = 0; i < 4 && KINDS[shown].folders[i]; i++) {
+		const char *name = KINDS[shown].folders[i];
+		read_named(name);
+		if (shown != CARDMEDIA_MOVIES && shown != CARDMEDIA_PHOTOS) {
+			char within[64];
+			snprintf(within, sizeof(within), "Videos/%s", name);
+			read_named(within);
+		}
 	}
 }
 
@@ -164,17 +215,31 @@ void cardmedia_open(cardmedia_kind_t kind) {
 		gui_notify_no_card();
 		return;
 	}
+	empty(&shelf);
 	shown = kind;
-	lv_label_set_text(page_title, tr(kind == CARDMEDIA_VIDEOS ? "videos" : "photos"));
-	settingsrow_title_realign(page_title);
-	rebuild();
-	switch_screen(cardmedia_screen);
+	read_kind();
+	qsort(shelf.files, (size_t)shelf.count, sizeof(shelf.files[0]), by_name);
+	ipodmenu_set_title(shelf.menu, tr(KINDS[kind].title));
+	fill(&shelf, picked);
+
+	// The first folder is the name an empty page tells.
+	char note[400], folder[64];
+	snprintf(folder, sizeof(folder), "Videos/%s", KINDS[kind].folders[0]);
+	snprintf(note, sizeof(note), tr(kind == CARDMEDIA_PHOTOS			? "photos_empty"
+									: kind == CARDMEDIA_VIDEO_PLAYLISTS ? "video_playlists_empty"
+																		: "videos_empty"),
+			 folder);
+	ipodmenu_set_note(shelf.menu, shelf.count ? NULL : note);
+	switch_screen(shelf.screen);
+}
+
+static void shelf_build(shelf_t *s) {
+	s->screen = lv_obj_create(NULL);
+	s->menu = ipodmenu_build(s->screen, "videos");
 }
 
 void cardmedia_init(gui_config_t *cfg) {
-	page_cfg = cfg;
-	list = settingsrow_page(cardmedia_screen, cfg, "photos");
-	page_title = settingsrow_page_title(cardmedia_screen);
-	lv_obj_set_style_pad_row(list, 6, 0);
-	player_sheet_attach_drag(list, true);
+	root = cfg->sd_root_path ? cfg->sd_root_path : "";
+	shelf_build(&shelf);
+	shelf_build(&inside);
 }

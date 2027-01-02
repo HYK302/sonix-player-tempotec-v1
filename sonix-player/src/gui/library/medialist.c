@@ -832,6 +832,8 @@ static const lv_image_dsc_t *glyph_for(const panel_t *p) {
 		return &icon_artist_album;
 	case LIBRARY_LIST_GENRES:
 		return &icon_genre;
+	case LIBRARY_LIST_COMPOSERS:
+		return &icon_artist;
 	case LIBRARY_LIST_YEARS:
 		return &icon_year;
 	case LIBRARY_LIST_ALBUMS:
@@ -878,6 +880,7 @@ static bool panel_shows_icons(const panel_t *p) {
 	case LIBRARY_LIST_ALBUM_ARTISTS:
 	case LIBRARY_LIST_GENRES:
 	case LIBRARY_LIST_YEARS:
+	case LIBRARY_LIST_COMPOSERS:
 		return false;
 	default:
 		return true;
@@ -1090,7 +1093,9 @@ static bool panel_shows_artist(const panel_t *p) {
 		(p->kind == LIBRARY_LIST_TRACKS && p->filter == LIBRARY_FILTER_ALBUM)) {
 		return (artist_lists & MEDIALIST_ARTIST_ALBUMS) != 0;
 	}
-	if ((p->kind == LIBRARY_LIST_TRACKS || p->kind == LIBRARY_LIST_ALBUMS) && p->filter == LIBRARY_FILTER_GENRE) {
+	if ((p->kind == LIBRARY_LIST_TRACKS || p->kind == LIBRARY_LIST_ALBUMS) &&
+		(p->filter == LIBRARY_FILTER_GENRE || p->filter == LIBRARY_FILTER_COMPOSER ||
+		 p->filter == LIBRARY_FILTER_COMPILATION)) {
 		return (artist_lists & MEDIALIST_ARTIST_GENRES) != 0;
 	}
 	if ((p->kind == LIBRARY_LIST_TRACKS || p->kind == LIBRARY_LIST_ALBUMS) && p->filter == LIBRARY_FILTER_YEAR) {
@@ -2924,6 +2929,8 @@ static library_filter_t filter_for(library_list_t kind) {
 		return LIBRARY_FILTER_GENRE;
 	case LIBRARY_LIST_YEARS:
 		return LIBRARY_FILTER_YEAR;
+	case LIBRARY_LIST_COMPOSERS:
+		return LIBRARY_FILTER_COMPOSER;
 	default:
 		return LIBRARY_FILTER_NONE;
 	}
@@ -3058,7 +3065,8 @@ static void row_clicked_cb(lv_event_t *e) {
 	// An artist, a genre, or a year: its records, or its tracks when the album
 	// view is off. An album: the tracks.
 	bool grouped = p->kind == LIBRARY_LIST_ARTISTS || p->kind == LIBRARY_LIST_ALBUM_ARTISTS ||
-				   p->kind == LIBRARY_LIST_GENRES || p->kind == LIBRARY_LIST_YEARS;
+				   p->kind == LIBRARY_LIST_GENRES || p->kind == LIBRARY_LIST_YEARS ||
+				   p->kind == LIBRARY_LIST_COMPOSERS;
 	bool artist_row = p->kind == LIBRARY_LIST_ARTISTS || p->kind == LIBRARY_LIST_ALBUM_ARTISTS;
 	if (grouped && (medialist_album_view() || (artist_row && artist_records))) {
 		panel_open(name, LIBRARY_LIST_ALBUMS, filter_for(p->kind), name, p->picking_seed);
@@ -4528,7 +4536,8 @@ static void panel_open(const char *title, library_list_t kind, library_filter_t 
 						kind == LIBRARY_LIST_MOST_PLAYED || kind == LIBRARY_LIST_PLAYLIST);
 	bool artist_albums = kind == LIBRARY_LIST_ALBUMS &&
 						 (filter == LIBRARY_FILTER_ARTIST || filter == LIBRARY_FILTER_ALBUM_ARTIST ||
-						  filter == LIBRARY_FILTER_GENRE || filter == LIBRARY_FILTER_YEAR);
+						  filter == LIBRARY_FILTER_GENRE || filter == LIBRARY_FILTER_YEAR ||
+						  filter == LIBRARY_FILTER_COMPOSER);
 	panel_t *p = tracks_like ? &panel_tracks : (artist_albums ? &panel_artist_albums : &panel_names);
 	p->kind = kind;
 	// A playlist is a query like any other, and the query's value is its
@@ -4584,7 +4593,7 @@ static void panel_open(const char *title, library_list_t kind, library_filter_t 
 	bool artist_records_page =
 		artist_albums && (filter == LIBRARY_FILTER_ARTIST || filter == LIBRARY_FILTER_ALBUM_ARTIST);
 	bool sortable = (kind == LIBRARY_LIST_TRACKS && filter == LIBRARY_FILTER_NONE) ||
-					(kind == LIBRARY_LIST_ALBUMS && !artist_albums) || kind == LIBRARY_LIST_ARTISTS ||
+					(kind == LIBRARY_LIST_ALBUMS && filter == LIBRARY_FILTER_NONE) || kind == LIBRARY_LIST_ARTISTS ||
 					kind == LIBRARY_LIST_ALBUM_ARTISTS || kind == LIBRARY_LIST_YEARS;
 
 	bool want_album = artist_tracks || artist_records_page;
@@ -4598,7 +4607,8 @@ static void panel_open(const char *title, library_list_t kind, library_filter_t 
 					 (kind == LIBRARY_LIST_TRACKS &&
 					  (filter == LIBRARY_FILTER_NONE || filter == LIBRARY_FILTER_ARTIST ||
 					   filter == LIBRARY_FILTER_ALBUM_ARTIST || filter == LIBRARY_FILTER_ALBUM ||
-					   filter == LIBRARY_FILTER_GENRE || filter == LIBRARY_FILTER_YEAR));
+					   filter == LIBRARY_FILTER_GENRE || filter == LIBRARY_FILTER_YEAR ||
+					   filter == LIBRARY_FILTER_COMPOSER));
 
 	bool want_sort = sortable;
 	bool want_reverse = kind == LIBRARY_LIST_FAVOURITES;

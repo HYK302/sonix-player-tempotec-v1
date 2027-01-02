@@ -41,13 +41,23 @@ lv_style_t theme_style_slider_track;   // a slider's unfilled part
 // property for the flat themes lets the stock scrollbar show through again.
 static lv_style_t theme_style_scrollbar;
 
-static void theme_scrollbar_apply_cb(lv_theme_t *th, lv_obj_t *obj) {
-	(void)th;
+void theme_add_scrollbar(lv_obj_t *obj) {
 	// Both selectors: the stock theme opacifies the scrollbar again while the
 	// page is actively scrolling (LV_STATE_SCROLLED), and a state-specific
 	// style outranks a plain one regardless of the order they were added in.
 	lv_obj_add_style(obj, &theme_style_scrollbar, LV_PART_SCROLLBAR);
 	lv_obj_add_style(obj, &theme_style_scrollbar, LV_PART_SCROLLBAR | LV_STATE_SCROLLED);
+}
+
+static void theme_scrollbar_apply_cb(lv_theme_t *th, lv_obj_t *obj) {
+	(void)th;
+	// A word or a picture a pixel larger than its box is not a list, and the
+	// fixed look's bar, which keeps no distance, would show beside it.
+	if (theme_is_fixed() && (lv_obj_check_type(obj, &lv_label_class) || lv_obj_check_type(obj, &lv_image_class))) {
+		lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
+		return;
+	}
+	theme_add_scrollbar(obj);
 }
 
 // Wrap the display's stock theme in one of our own so every object built on
@@ -550,6 +560,14 @@ static void apply_palette(void) {
 		lv_style_set_bg_opa(&theme_style_scrollbar, LV_OPA_TRANSP);
 	} else {
 		lv_style_remove_prop(&theme_style_scrollbar, LV_STYLE_BG_OPA);
+	}
+	// The iPod's: square at the ends, one grey, hard against the right edge.
+	if (theme_is_fixed()) {
+		lv_style_set_width(&theme_style_scrollbar, THEME_IPOD_SCROLLBAR_W);
+		lv_style_set_radius(&theme_style_scrollbar, 0);
+		lv_style_set_pad_all(&theme_style_scrollbar, 0);
+		lv_style_set_bg_color(&theme_style_scrollbar, lv_color_hex(0x969dab));
+		lv_style_set_bg_opa(&theme_style_scrollbar, LV_OPA_COVER);
 	}
 
 	lv_style_set_bg_color(&theme_style_panel, active->panel);

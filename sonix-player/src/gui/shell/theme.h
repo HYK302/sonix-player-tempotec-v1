@@ -370,4 +370,9 @@ void theme_set_dynamic_tint(bool on);
 bool theme_glass_borders_hidden(void);
 void theme_set_glass_borders_hidden(bool on);
 
+// For an object that gave up every style it was built with.
+void theme_add_scrollbar(lv_obj_t *obj);
+
+#define THEME_IPOD_SCROLLBAR_W 6 // the fixed look's, flush with the right edge
+
 #endif // THEME_H

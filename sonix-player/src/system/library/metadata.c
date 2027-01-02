@@ -527,6 +527,10 @@ static void apply_vorbis_comment(song_metadata_t *out, const char *comment, size
 		append_value(out->genre, sizeof(out->genre), value, value_len);
 		return;
 	}
+	if (strcmp(key, "COMPOSER") == 0) {
+		append_value(out->composer, sizeof(out->composer), value, value_len);
+		return;
+	}
 
 	char *dst = NULL;
 	size_t dst_size = 0;
@@ -1076,6 +1080,8 @@ static void fill_missing(song_metadata_t *out, const song_metadata_t *from) {
 		copy_bounded(out->album, sizeof(out->album), from->album);
 	if (!out->genre[0])
 		copy_bounded(out->genre, sizeof(out->genre), from->genre);
+	if (!out->composer[0])
+		copy_bounded(out->composer, sizeof(out->composer), from->composer);
 	if (!out->series[0])
 		copy_bounded(out->series, sizeof(out->series), from->series);
 	if (!out->series_part[0])
@@ -1250,7 +1256,8 @@ static bool read_id3v2(FILE *f, song_metadata_t *out) {
 													 {"TAL", "TALB"}, {"TCO", "TCON"}, {"TRK", "TRCK"},
 													 {"TPA", "TPOS"}, {"TYE", "TYER"}, {"TDA", "TDAT"},
 													 {"TXX", "TXXX"}, {"ULT", "USLT"}, {"SLT", "SYLT"},
-													 {"TCP", "TCMP"}, {"COM", "COMM"}, {"TOR", "TORY"}};
+													 {"TCP", "TCMP"}, {"COM", "COMM"}, {"TOR", "TORY"},
+												 {"TCM", "TCOM"}};
 			for (size_t i = 0; i < sizeof(V22_MAP) / sizeof(V22_MAP[0]); i++) {
 				if (strcmp(frame_id, V22_MAP[i][0]) == 0) {
 					snprintf(frame_id, sizeof(frame_id), "%s", V22_MAP[i][1]);
@@ -1264,7 +1271,7 @@ static bool read_id3v2(FILE *f, song_metadata_t *out) {
 					  strcmp(frame_id, "TCON") == 0 || strcmp(frame_id, "TRCK") == 0 || strcmp(frame_id, "TPOS") == 0 ||
 					  strcmp(frame_id, "TYER") == 0 || strcmp(frame_id, "TDRC") == 0 || strcmp(frame_id, "TDRL") == 0 ||
 					  strcmp(frame_id, "TDAT") == 0 || strcmp(frame_id, "TORY") == 0 || strcmp(frame_id, "TDOR") == 0 ||
-					  strcmp(frame_id, "TXXX") == 0 || strcmp(frame_id, "TCMP") == 0;
+					  strcmp(frame_id, "TXXX") == 0 || strcmp(frame_id, "TCMP") == 0 || strcmp(frame_id, "TCOM") == 0;
 
 		bool lyrics_frame = lyrics_wanted && (strcmp(frame_id, "USLT") == 0 || strcmp(frame_id, "SYLT") == 0);
 		bool comment_frame = (description_wanted || soundcheck_wanted) && strcmp(frame_id, "COMM") == 0;
@@ -1359,6 +1366,8 @@ static bool read_id3v2(FILE *f, song_metadata_t *out) {
 				copy_bounded(out->album, sizeof(out->album), decoded);
 			} else if (strcmp(frame_id, "TCON") == 0) {
 				resolve_tcon_genre(decoded, out->genre, sizeof(out->genre));
+			} else if (strcmp(frame_id, "TCOM") == 0) {
+				copy_bounded(out->composer, sizeof(out->composer), decoded);
 			} else if (strcmp(frame_id, "TRCK") == 0) {
 				out->track_number = (int)strtol(decoded, NULL, 10);
 			} else if (strcmp(frame_id, "TPOS") == 0) {
@@ -2127,6 +2136,8 @@ static void caf_info_entry(song_metadata_t *out, const char *key, const char *va
 		info_text(value, len, out->album_artist, sizeof(out->album_artist));
 	} else if (strcasecmp(key, "genre") == 0) {
 		info_text(value, len, out->genre, sizeof(out->genre));
+	} else if (strcasecmp(key, "composer") == 0) {
+		info_text(value, len, out->composer, sizeof(out->composer));
 	} else if (strcasecmp(key, "track number") == 0 || strcasecmp(key, "track") == 0) {
 		out->track_number = (int)strtol(value, NULL, 10);
 	} else if (strcasecmp(key, "year") == 0 || strcasecmp(key, "recorded date") == 0) {
@@ -2205,6 +2216,7 @@ static void read_mp4_metadata(const char *filepath, song_metadata_t *out) {
 	out->is_explicit = mp4_tag_advisory(m) == 1;
 	snprintf(out->album, sizeof(out->album), "%s", mp4_tag_album(m));
 	snprintf(out->genre, sizeof(out->genre), "%s", mp4_tag_genre(m));
+	snprintf(out->composer, sizeof(out->composer), "%s", mp4_tag_composer(m));
 	out->year = mp4_tag_year(m);
 	date_offer(out, mp4_tag_date(m), strlen(mp4_tag_date(m)));
 	snprintf(out->series, sizeof(out->series), "%s", mp4_tag_series(m));
@@ -2485,6 +2497,7 @@ static void clean_fields(song_metadata_t *out) {
 	clean_text(out->album_artist, sizeof(out->album_artist));
 	clean_text(out->album, sizeof(out->album));
 	clean_text(out->genre, sizeof(out->genre));
+	clean_text(out->composer, sizeof(out->composer));
 	clean_text(out->series, sizeof(out->series));
 	clean_text(out->series_part, sizeof(out->series_part));
 	clean_text(out->date, sizeof(out->date));

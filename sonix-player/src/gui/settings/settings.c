@@ -66,6 +66,9 @@ static void headset_toggled_cb(lv_event_t *e) {
 
 static lv_obj_t *screensettings_screen;
 static lv_obj_t *othersettings_screen;
+
+lv_obj_t *settings_screen_page(void) { return screensettings_screen; }
+lv_obj_t *settings_other_page(void) { return othersettings_screen; }
 static lv_obj_t *brightness_slider;
 static lv_obj_t *brightness_value;
 static lv_obj_t *cc_level_pills, *cc_level_pill[3]; // what the control centre's rail(s) are for
@@ -828,6 +831,12 @@ static void build_other_page(gui_config_t *cfg) {
 }
 
 void settings_init(gui_config_t *cfg) {
+	// The fixed look has a menu of its own there: see ipodmenus.c.
+	if (theme_is_fixed()) {
+		build_screen_page(cfg);
+		build_other_page(cfg);
+		return;
+	}
 	lv_obj_t *container = settingsrow_page(settings_screen, cfg, "settings");
 	// The root list stays edge-free under Liquid Glass; the submenus it opens
 	// box their rows so every option tile on a page matches its neighbours.
@@ -836,12 +845,6 @@ void settings_init(gui_config_t *cfg) {
 	build_screen_page(cfg);
 	build_other_page(cfg);
 
-	// The fixed look's home screen has no place for it.
-	if (theme_is_fixed()) {
-		lv_obj_t *wireless_row = settingsrow_add(container, "wireless", NULL, switch_screen_cb, wireless_screen);
-		settingsrow_add_icon(wireless_row, &icon_wifi_high, THEME_SEMANTIC_BLUE);
-		settingsrow_add_caption(wireless_row, "settings_wireless_detail");
-	}
 	lv_obj_t *appearance_row = settingsrow_add(container, "appearance", NULL, switch_screen_cb, appearance_screen);
 	settingsrow_add_icon(appearance_row, &icon_ebook_theme, THEME_SEMANTIC_PURPLE);
 	settingsrow_add_caption(appearance_row, "settings_appearance_detail");

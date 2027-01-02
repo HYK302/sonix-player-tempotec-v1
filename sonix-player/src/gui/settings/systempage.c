@@ -98,10 +98,14 @@ static void factory_first_confirmed(void *user) {
 				 "system_reset_2", factory_second_confirmed, NULL);
 }
 
-static void factory_clicked_cb(lv_event_t *e) {
-	(void)e;
+void systempage_factory_reset(void) {
 	confirm_show("system_factory_reset", "system_reset_confirm",
 				 "system_continue", factory_first_confirmed, NULL);
+}
+
+static void factory_clicked_cb(lv_event_t *e) {
+	(void)e;
+	systempage_factory_reset();
 }
 
 // ---------------------------------------------------------------------------
