@@ -54,6 +54,12 @@ void topbar_set_update_tap_cb(void (*cb)(void));
 void topbar_set_hidden(bool hidden);
 bool topbar_is_hidden(void);
 
+// A sheet over everything the bar says, for a page with a title bar of its own:
+// the bar goes on being what a finger pulls. Empty and hidden until it is shown,
+// `height` being the bar's for as long; 0 puts the bar back as it was.
+lv_obj_t *topbar_cover(void);
+void topbar_show_cover(int height);
+
 // Borrow a blurred player artwork image while the player is open; NULL restores
 // the normal themed bar. The caller must detach it before freeing the image.
 void topbar_set_player_frost(const lv_image_dsc_t *image);

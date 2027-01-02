@@ -56,6 +56,13 @@ static const char *const FONT_DEFAULT_FILES[] = FACE_FILES("default");
 static const char *const FONT_BOLD_FILES[] = FACE_FILES("bold");
 static const char *const FONT_NEON_FILES[] = FACE_FILES("Neon");
 
+// The iPod pages' own face, whatever the interface is drawn with. The iPod's
+// was Helvetica; TeX Gyre Heros is the free face cut to its measures. It has
+// the Latin alphabets only, and the usual chain stands behind it for the rest.
+// Its licence is beside the files.
+static const char *const FONT_HEROS_FILES[] = FACE_FILES("texgyreheros-regular");
+static const char *const FONT_HEROS_BOLD_FILES[] = FACE_FILES("texgyreheros-bold");
+
 // The squared E used for explicit tracks. None of the UI faces carries
 // U+1F170; this one-glyph face sits behind every one of them so the marker
 // draws instead of a missing-glyph box.
@@ -181,6 +188,12 @@ lv_font_t font_ui_32;
 lv_font_t font_ui_36_bold;
 lv_font_t font_ui_64_bold;
 lv_font_t font_ui_72;
+lv_font_t font_ipod_bar;
+lv_font_t font_ipod_head;
+lv_font_t font_ipod_title;
+lv_font_t font_ipod_artist;
+lv_font_t font_ipod_clock;
+lv_font_t font_ipod_menu;
 static lv_font_t lyrics_fonts[FONTS_TEXT_COUNT];
 
 typedef struct {
@@ -188,6 +201,7 @@ typedef struct {
 	int size;
 	bool bold;
 	int fixed_v1_size; // nonzero for sizes that do not follow the UI scale
+	bool heros;		   // drawn with the iPod pages' face, not the chosen one
 } ui_font_t;
 
 static const ui_font_t ui_fonts[] = {
@@ -200,6 +214,10 @@ static const ui_font_t ui_fonts[] = {
 	{&lyrics_fonts[FONTS_TEXT_SMALL], 21, false, 15},
 	{&lyrics_fonts[FONTS_TEXT_NORMAL], 26, false, 18},
 	{&lyrics_fonts[FONTS_TEXT_LARGE], 32, false, 23},
+	// Measured off an iPod nano: these follow neither the text size nor the face.
+	{&font_ipod_bar, 13, true, 13, true},	   {&font_ipod_title, 16, true, 16, true},
+	{&font_ipod_artist, 13, false, 13, true}, {&font_ipod_clock, 12, true, 12, true},
+	{&font_ipod_menu, 20, true, 20, true},	   {&font_ipod_head, 15, true, 15, true},
 };
 
 #define UI_FONT_COUNT (sizeof(ui_fonts) / sizeof(ui_fonts[0]))
@@ -673,6 +691,24 @@ static bool japanese_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, 
 	return freetype_glyph_dsc(font, dsc, letter, letter_next);
 }
 
+// The title over Now Playing is set at 13 and a half, and FreeType is asked for
+// whole sizes only: the letters are drawn at 13 and stand as far apart as at
+// 13.5. These are the ones whose width then rounds to a pixel more.
+#define BAR_WIDER "#$&0123456789ABCDGHJKNOQRUW_aceksvwxy"
+static bool (*bar_drawn_dsc)(const lv_font_t *, lv_font_glyph_dsc_t *, uint32_t, uint32_t);
+
+static bool bar_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t letter, uint32_t letter_next) {
+	if (!bar_drawn_dsc(font, dsc, letter, letter_next)) {
+		return false;
+	}
+	if (letter > ' ' && letter < 127 && strchr(BAR_WIDER, (int)letter)) {
+		dsc->adv_w++;
+	} else if (letter == ' ' && dsc->adv_w > 0) {
+		dsc->adv_w--; // the original's words stand this much closer
+	}
+	return true;
+}
+
 static void raise_face(lv_font_t *face, int size, int per_mille) {
 	int pixels = (size * per_mille + 500) / 1000;
 	if (pixels <= 0) {
@@ -710,7 +746,12 @@ static bool open_chain(const ui_font_t *ui, int size, font_set_t *set, size_t in
 	// file when the firmware has one; the regular stands in otherwise,
 	// which reads fine at heading sizes even if it is not actually heavier.
 	lv_font_t *head = NULL;
-	if (ui->bold && building->bold_file) {
+	const char *own = ui->heros ? first_present(ui->bold ? FONT_HEROS_BOLD_FILES : FONT_HEROS_FILES) : NULL;
+	if (own) {
+		head = chain_open(set, index, own, size);
+	}
+	bool own_head = head != NULL;
+	if (!head && ui->bold && building->bold_file) {
 		head = chain_open(set, index, building->bold_file, size);
 	}
 	if (!head) {
@@ -749,6 +790,11 @@ static bool open_chain(const ui_font_t *ui, int size, font_set_t *set, size_t in
 		japanese.used = true;
 	}
 
+	if (own_head && ui->font == &font_ipod_bar) {
+		bar_drawn_dsc = head->get_glyph_dsc;
+		head->get_glyph_dsc = bar_glyph_dsc;
+	}
+
 	for (size_t i = 0; i < SCRIPT_COUNT; i++) {
 		script_face_t *script = &scripts[i];
 		lv_font_t *face = NULL;
@@ -773,16 +819,19 @@ static bool open_chain(const ui_font_t *ui, int size, font_set_t *set, size_t in
 	// Hangul, the kanji, the symbols -- so the whole interface still draws.
 	// Bold labels try MiSans Bold first, then regular MiSans as a final
 	// safety net for any remaining glyphs.
-	if (building->fallback_regular) {
-		const char *fallback_path =
-			(ui->bold && building->fallback_bold) ? building->fallback_bold : building->fallback_regular;
+	const char *tail_regular = building->fallback_regular ? building->fallback_regular
+							   : own_head				  ? building->regular_file
+														  : NULL;
+	const char *tail_bold = building->fallback_regular ? building->fallback_bold : building->bold_file;
+	if (tail_regular) {
+		const char *fallback_path = (ui->bold && tail_bold) ? tail_bold : tail_regular;
 		lv_font_t *fallback = chain_open(set, index, fallback_path, size);
 		if (fallback) {
 			tail->fallback = fallback;
 			tail = fallback;
 		}
-		if (ui->bold && building->fallback_bold && building->fallback_regular) {
-			fallback = chain_open(set, index, building->fallback_regular, size);
+		if (ui->bold && tail_bold) {
+			fallback = chain_open(set, index, tail_regular, size);
 			if (fallback) {
 				tail->fallback = fallback;
 				tail = fallback;
@@ -793,7 +842,7 @@ static bool open_chain(const ui_font_t *ui, int size, font_set_t *set, size_t in
 	// In the MiSans-first builds, the main face again answers anything Rodin
 	// lacks for Japanese. The MiSans tail above does that for every other
 	// face, and is already in the chain by this point.
-	if (rodin && !building->misans_tail) {
+	if (rodin && !building->misans_tail && !own_head) {
 		lv_font_t *again = NULL;
 		if (ui->bold && building->bold_file) {
 			again = chain_open(set, index, building->bold_file, size);
@@ -839,7 +888,7 @@ static bool build_font_set(font_set_t *set, int setting, bool reuse_current) {
 		// same size and weight, even in the first set built for a face.
 		if (ui->fixed_v1_size) {
 			for (size_t j = 0; j < i; j++) {
-				if (ui_fonts[j].bold == ui->bold && drawn_size(&ui_fonts[j], setting) == size) {
+				if (ui_fonts[j].bold == ui->bold && ui_fonts[j].heros == ui->heros && drawn_size(&ui_fonts[j], setting) == size) {
 					set->fonts[i] = set->fonts[j];
 					borrowed = true;
 					break;

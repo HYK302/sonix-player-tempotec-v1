@@ -19,6 +19,7 @@
 //                 matched to MiSans
 //   thai.otf      MiSans Thai
 //   arabic.otf    MiSans Arabic
+//   texgyreheros-*.otf  TeX Gyre Heros, for the iPod pages alone
 //   japanese.otf  FOT-Rodin, for kana, kanji and CJK punctuation when the
 //                 interface is in Japanese
 //
@@ -64,6 +65,14 @@ extern lv_font_t font_ui_36_bold;
 // use: one letter at a time, and it has to read from a distance.
 extern lv_font_t font_ui_64_bold;
 extern lv_font_t font_ui_72; // the screensaver's clock, nothing else is this big
+// The iPod pages' type: TeX Gyre Heros, at the sizes measured off an iPod nano.
+// Neither the text size nor the chosen face changes them.
+extern lv_font_t font_ipod_bar;	   // Now Playing's title bar, bold
+extern lv_font_t font_ipod_head;   // the menus' title bar, bold
+extern lv_font_t font_ipod_title;  // Now Playing's title, bold
+extern lv_font_t font_ipod_artist; // ...its artist, regular
+extern lv_font_t font_ipod_clock;  // ...its two clocks, bold
+extern lv_font_t font_ipod_menu;   // a row of a menu, bold
 
 // Loads the faces and fills the objects above. Must run after lv_init() (it
 // uses LVGL's FreeType binding) and before the first widget is created.

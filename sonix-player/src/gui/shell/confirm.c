@@ -80,6 +80,12 @@ static void cancel_cb(lv_event_t *e) {
 	confirm_close();
 }
 
+void confirm_cancel(void) {
+	if (confirm_visible()) {
+		cancel_cb(NULL);
+	}
+}
+
 static void ok_cb(lv_event_t *e) {
 	(void)e;
 	confirm_close();

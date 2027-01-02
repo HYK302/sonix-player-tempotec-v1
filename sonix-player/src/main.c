@@ -2411,6 +2411,7 @@ int main(int argc, char **argv) {
 	// flash marker are touched -- the full theme_init() runs in gui_init as
 	// always. A Custom palette cannot load yet (the card is not mounted), so
 	// it falls back to Dark for this screen only.
+	theme_fix_ipod();
 	theme_resolve_boot_palette();
 
 	// Here, and not later, for two reasons: the screen reads the gauge itself

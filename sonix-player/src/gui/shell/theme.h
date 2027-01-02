@@ -10,7 +10,9 @@
 // the V1. OLED is true black with white as its accent. Liquid Glass is a dark
 // frosted palette: its panels, cards and bars are drawn semi-transparent over
 // a blurred copy of the playing track's artwork (see glass.c), the way the
-// Now Playing deck already frosts its controls.
+// Now Playing deck already frosts its controls. iPod is a light palette after
+// the 4th generation iPod nano, with a Now Playing screen of its own
+// (ipodview.c).
 typedef enum {
 	THEME_KIND_DARK = 0,
 	THEME_KIND_LIGHT = 1,
@@ -18,10 +20,11 @@ typedef enum {
 	THEME_KIND_AMBER_ON_BLACK = 3,
 	THEME_KIND_OLED = 4,
 	THEME_KIND_LIQUID_GLASS = 5,
-	THEME_KIND_CUSTOM = 6,
+	THEME_KIND_IPOD = 6,
+	THEME_KIND_CUSTOM = 7,
 } theme_kind_t;
 
-#define THEME_KIND_COUNT 6 // built-in themes; Custom is a separate SD-card choice
+#define THEME_KIND_COUNT 7 // built-in themes; Custom is a separate SD-card choice
 
 // The frost levels Liquid Glass draws its shared surfaces at. The screen is
 // fully clear (the wallpaper / blurred artwork on the bottom layer shows
@@ -164,6 +167,12 @@ bool theme_reload_custom(void);
 // pages then. Idempotent: theme_init() runs the same selection itself.
 void theme_resolve_boot_palette(void);
 
+// The player wears one look and offers no other. Called before the first
+// palette is resolved: from then on whatever theme, accent and tint the config
+// holds is left where it is and not read, and theme_set_kind() does nothing.
+void theme_fix_ipod(void);
+bool theme_is_fixed(void);
+
 // Builds the shared styles. Call once, before any screen is created.
 void theme_init(void);
 
@@ -215,6 +224,9 @@ bool theme_is_oled(void);
 // Liquid Glass: the frosted, semi-transparent palette. Pages that paint a
 // local fill or opacity by hand ask this to draw it as glass instead.
 bool theme_is_liquid_glass(void);
+// iPod: the player draws the nano's Now Playing screen instead of the layout
+// chosen for the others.
+bool theme_is_ipod(void);
 // The single-hue palettes, Amber on Black and OLED: every glyph and status
 // mark wears the accent, and nothing borrows a second hue (no Bluetooth blue,
 // codec colours or balanced-output gold). The roles still come from the

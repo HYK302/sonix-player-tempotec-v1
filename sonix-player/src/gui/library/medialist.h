@@ -104,6 +104,10 @@ lv_obj_t *medialist_artist_screen(void);
 void medialist_open_years(void);
 void medialist_open_most_played(void);
 
+// The whole library in a random order, from a random track, with the player
+// opened on it. False when there is nothing in the library.
+bool medialist_shuffle_all(void);
+
 // Re-reads what is playing and moves the accent mark to whichever rows now
 // carry it. Called from the player whenever the track changes; cheap enough
 // to call on a track that has not (it walks two dozen pool rows).

@@ -1444,6 +1444,18 @@ static uint32_t now_ms(void) {
 // The keys always move the volume, over Bluetooth as over the jack: the step
 // reaches the stream itself, so synchronised, bluealsa passes it on to the
 // headphones, and separate, bluealsa attenuates on this side.
+#define WHEEL_REPEAT_MS 80
+static volatile bool wheel_turning; // the last press went to a list, not to the volume
+
+void input_set_wheel(bool on) { wheel_turning = on; }
+
+// The keys on the case are the iPod's wheel while there is a screen to turn it
+// on. Which page is up is the interface thread's to know, so the press is handed
+// over and the volume step, if it comes to that, is taken there. Everything
+// else -- the screen off, a film, the headphone remote -- is the volume here
+// and now.
+static bool keys_are_wheel(void) { return power_screen_is_on() && !videoplayer_is_active(); }
+
 static void apply_volume_step(int code) {
 	device_state_change_volume_percent(volumestep_delta(code == KEY_VOLUMEUP));
 	gui_notify_volume(device_state_get_volume_percent());
@@ -1686,7 +1698,19 @@ static keymap_action_t effective_action(keymap_button_t button) {
 #define DOUBLE_CLICK_MS 350
 #define PLAY_HOLD_MS 600
 
+// The case's Play key while it is the select button: held, it goes back. With
+// the screen off it is play/pause however long it is held.
+static bool play_goes_back(int code, bool headset) {
+	return !headset && code == KEY_PLAYPAUSE && power_screen_is_on() &&
+		   effective_action(KEYMAP_BTN_PLAY) == KEYMAP_ACTION_PLAY_PAUSE;
+}
+
 static bool is_double_button(int code, bool headset) {
+	// A double click that only goes back has nothing to add to a hold that does,
+	// and would make every press of the select button wait for a second one.
+	if (play_goes_back(code, headset) && keymap_double_action() == KEYMAP_ACTION_BACK) {
+		return false;
+	}
 	return !headset && code >= 0 && keymap_double_enabled() && keymap_button_for_code(code) == keymap_double_button();
 }
 
@@ -1787,7 +1811,7 @@ static void repeat_held(int code, bool headset) {
 static void run_mapped_action(keymap_button_t button) {
 	switch (effective_action(button)) {
 	case KEYMAP_ACTION_PLAY_PAUSE:
-		gui_notify_key(GUI_KEY_PLAY_PAUSE);
+		gui_notify_key(keys_are_wheel() ? GUI_KEY_SELECT : GUI_KEY_PLAY_PAUSE);
 		break;
 	case KEYMAP_ACTION_PREV:
 		gui_notify_key(GUI_KEY_PREV);
@@ -1796,10 +1820,18 @@ static void run_mapped_action(keymap_button_t button) {
 		gui_notify_key(GUI_KEY_NEXT);
 		break;
 	case KEYMAP_ACTION_VOLUME_UP:
-		apply_volume_step(KEY_VOLUMEUP);
+		if (keys_are_wheel()) {
+			gui_notify_key(GUI_KEY_WHEEL_UP);
+		} else {
+			apply_volume_step(KEY_VOLUMEUP);
+		}
 		break;
 	case KEYMAP_ACTION_VOLUME_DOWN:
-		apply_volume_step(KEY_VOLUMEDOWN);
+		if (keys_are_wheel()) {
+			gui_notify_key(GUI_KEY_WHEEL_DOWN);
+		} else {
+			apply_volume_step(KEY_VOLUMEDOWN);
+		}
 		break;
 	case KEYMAP_ACTION_BACK:
 		gui_notify_key(GUI_KEY_BACK);
@@ -2024,7 +2056,7 @@ static void *input_thread_func(void *arg) {
 		int timeout = -1;
 		uint32_t now = now_ms();
 
-		if (!info->headset && held == KEY_PLAYPAUSE && effective_action(KEYMAP_BTN_PLAY) == KEYMAP_ACTION_PLAY_PAUSE && !held_repeated) {
+		if (!held_repeated && play_goes_back(held, info->headset)) {
 			uint32_t due = held_since + PLAY_HOLD_MS;
 			timeout = (int)(due > now ? due - now : 0);
 		} else if (key_repeats_held(held, info->headset)) {
@@ -2097,9 +2129,10 @@ static void *input_thread_func(void *arg) {
 			// this one is already repeating.
 			bool suppressed = combo_active();
 
-			// A held Play button opens Now Playing; its release is consumed, not toggled.
-			if (!info->headset && held == KEY_PLAYPAUSE && effective_action(KEYMAP_BTN_PLAY) == KEYMAP_ACTION_PLAY_PAUSE && !held_repeated && (int32_t)(now - (held_since + PLAY_HOLD_MS)) >= 0) {
-				gui_notify_key(GUI_KEY_PLAYER);
+			// A held Play button goes back; its release is then consumed.
+			if (!held_repeated && play_goes_back(held, info->headset) &&
+				(int32_t)(now - (held_since + PLAY_HOLD_MS)) >= 0) {
+				gui_notify_key(GUI_KEY_BACK);
 				held_repeated = true;
 			}
 			// The wait may have ended for another deadline than the held key's.
@@ -2120,7 +2153,10 @@ static void *input_thread_func(void *arg) {
 				// The larger the step, the longer until the next: a held key
 				// moves the volume at one pace whichever step is chosen, and
 				// a 10% one does not reach the top before it can be let go.
-				next_repeat = now + (seeking ? SEEK_REPEAT_MS : VOLUME_REPEAT_PERIOD_MS * (uint32_t)volumestep_get());
+				bool wheel = !info->headset && wheel_turning && keys_are_wheel();
+				next_repeat = now + (seeking ? SEEK_REPEAT_MS
+									 : wheel ? WHEEL_REPEAT_MS
+											 : VOLUME_REPEAT_PERIOD_MS * (uint32_t)volumestep_get());
 			} else if (held == KEY_POWER && !long_press_done &&
 					   (int32_t)(now - (held_since + POWER_LONG_PRESS_MS)) >= 0) {
 				long_press_done = true;
@@ -2262,8 +2298,8 @@ static void *input_thread_func(void *arg) {
 			if (dbl_first) {
 				// Decided on release, or by the hold: see the release below.
 				deferred = true;
-			} else if (seeks) {
-				deferred = true;
+			} else if (seeks || play_goes_back(ev.code, info->headset)) {
+				deferred = true; // Play too: held, it is not a press but a step back
 			} else if (!info->headset && ev.code == KEY_VOLUMEDOWN && key_lock_gesture_armed()) {
 				// Possibly the first half of the lock gesture, with power to
 				// follow: what it does on its own waits for the release, or
@@ -2317,7 +2353,7 @@ static void *input_thread_func(void *arg) {
 					// A skip button let go before it became a seek: now it
 					// skips. Likewise a deferred volume down let go before it
 					// started repeating.
-					run_mapped_action(keymap_button_for_code(ev.code));
+					handle_key_press(node, ev.code, info->headset);
 				}
 				// And one that did become a seek: this is where the music moves
 				// to where the thumb ran to, in a single seek.

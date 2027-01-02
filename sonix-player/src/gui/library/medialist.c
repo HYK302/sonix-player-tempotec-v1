@@ -3674,6 +3674,27 @@ static void play_artist(panel_t *p, bool shuffled) {
 	switch_screen(player_screen);
 }
 
+bool medialist_shuffle_all(void) {
+	library_index_t *ix =
+		library_index_open(LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE, NULL, LIBRARY_ORDER_DEFAULT, false);
+	int count = ix ? library_index_count(ix) : 0;
+	if (count <= 0) {
+		library_index_close(ix);
+		return false;
+	}
+	// The mode before the queue, for the reason play_artist() gives.
+	device_state_set_album_chaining_random(false);
+	playlist_set_mode(musicsettings_endless_shuffle() ? PLAYBACK_MODE_SHUFFLE_REPEAT : PLAYBACK_MODE_SHUFFLE);
+	if (!device_state_play_index(ix, count > 1 ? (int)lv_rand(0, (uint32_t)(count - 1)) : 0)) {
+		return false; // the handle was taken either way
+	}
+	playlist_set_album("");
+	device_state_refresh_normalization();
+	player_refresh_now_playing();
+	switch_screen(player_screen);
+	return true;
+}
+
 static void play_menu_shuffle_cb(lv_event_t *e) {
 	(void)e;
 	panel_t *p = play_menu_panel;

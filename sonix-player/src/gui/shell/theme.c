@@ -105,6 +105,20 @@ static theme_palette_t palette_light = {
 	.dark = false,
 };
 
+// iPod: the 4th generation nano's menus -- black type on white, a blue bar for
+// what is chosen and a cool grey for everything around it.
+static theme_palette_t palette_ipod = {
+	.screen_bg = LV_COLOR_MAKE(232, 234, 238),
+	.surface = LV_COLOR_MAKE(255, 255, 255),
+	.surface_pressed = LV_COLOR_MAKE(208, 226, 247),
+	.panel = LV_COLOR_MAKE(255, 255, 255),
+	.cover_bg = LV_COLOR_MAKE(214, 217, 222),
+	.text_primary = LV_COLOR_MAKE(17, 18, 20),
+	.text_secondary = LV_COLOR_MAKE(104, 107, 114),
+	.accent = LV_COLOR_MAKE(31, 118, 216),
+	.dark = false,
+};
+
 // Tokyo Night, matching the approved V1 mockup. There are no extra font or
 // bitmap packs: the menu glyphs reuse the existing generated icons.
 static theme_palette_t palette_tokyo = {
@@ -351,6 +365,8 @@ static theme_palette_t *selected_palette(void) {
 		return &palette_oled;
 	case THEME_KIND_LIQUID_GLASS:
 		return &palette_glass;
+	case THEME_KIND_IPOD:
+		return &palette_ipod;
 	case THEME_KIND_CUSTOM:
 		return &palette_custom;
 	case THEME_KIND_DARK:
@@ -409,6 +425,8 @@ static lv_color_t default_accent(theme_kind_t kind) {
 		return lv_color_make(255, 255, 255); // OLED white
 	case THEME_KIND_LIQUID_GLASS:
 		return lv_color_make(10, 132, 255); // the iOS system blue
+	case THEME_KIND_IPOD:
+		return lv_color_make(31, 118, 216); // the blue of the nano's menus
 	case THEME_KIND_CUSTOM:
 		return custom_accent;
 	case THEME_KIND_DARK:
@@ -768,7 +786,22 @@ void theme_set_boot_screen_custom(const char *name) {
 // drift apart. Idempotent, and free of every other side effect -- no styles,
 // no flash marker -- which is why the boot path may run it before the
 // interface exists.
+static bool fixed_look;
+
+void theme_fix_ipod(void) { fixed_look = true; }
+bool theme_is_fixed(void) { return fixed_look; }
+
 static void select_active(void) {
+	if (fixed_look) {
+		selected_kind = THEME_KIND_IPOD;
+		accent_index = 0;
+		palette_ipod.accent = default_accent(THEME_KIND_IPOD);
+		dynamic_tint = false;
+		glass_hide_borders = false;
+		rebuild_active();
+		return;
+	}
+
 	const char *saved_file = config_get("ui", "theme_file", "custom.ini");
 	char names[24][256];
 	int count = theme_custom_files(names, 24);
@@ -791,6 +824,8 @@ static void select_active(void) {
 		selected_kind = THEME_KIND_OLED;
 	} else if (saved_theme && strcmp(saved_theme, "liquid-glass") == 0) {
 		selected_kind = THEME_KIND_LIQUID_GLASS;
+	} else if (saved_theme && strcmp(saved_theme, "ipod") == 0) {
+		selected_kind = THEME_KIND_IPOD;
 	} else if (saved_theme && strcmp(saved_theme, "custom") == 0) {
 		selected_kind = load_custom(&palette_custom) ? THEME_KIND_CUSTOM : THEME_KIND_DARK;
 		if (selected_kind == THEME_KIND_CUSTOM) custom_accent = palette_custom.accent;
@@ -830,6 +865,7 @@ static void select_active(void) {
 		palette_amber.accent = custom_accent_color;
 		palette_oled.accent = custom_accent_color;
 		palette_glass.accent = custom_accent_color;
+		palette_ipod.accent = custom_accent_color;
 		palette_custom.accent = custom_accent_color;
 	} else {
 		palette_dark.accent = ACCENT_COLORS[accent_index];
@@ -838,6 +874,7 @@ static void select_active(void) {
 		palette_amber.accent = accent_index == 0 ? default_accent(THEME_KIND_AMBER_ON_BLACK) : ACCENT_COLORS[accent_index];
 		palette_oled.accent = accent_index == 0 ? default_accent(THEME_KIND_OLED) : ACCENT_COLORS[accent_index];
 		palette_glass.accent = accent_index == 0 ? default_accent(THEME_KIND_LIQUID_GLASS) : ACCENT_COLORS[accent_index];
+		palette_ipod.accent = accent_index == 0 ? default_accent(THEME_KIND_IPOD) : ACCENT_COLORS[accent_index];
 		palette_custom.accent = accent_index == 0 ? custom_accent : ACCENT_COLORS[accent_index];
 	}
 
@@ -1200,6 +1237,8 @@ bool theme_is_amber_on_black(void) { return selected_kind == THEME_KIND_AMBER_ON
 bool theme_is_oled(void) { return selected_kind == THEME_KIND_OLED; }
 
 bool theme_is_liquid_glass(void) { return selected_kind == THEME_KIND_LIQUID_GLASS; }
+
+bool theme_is_ipod(void) { return selected_kind == THEME_KIND_IPOD; }
 
 bool theme_is_monochrome(void) {
 	return selected_kind == THEME_KIND_AMBER_ON_BLACK || selected_kind == THEME_KIND_OLED;
@@ -1730,6 +1769,8 @@ static const char *theme_config_value(theme_kind_t kind) {
 		return "oled";
 	case THEME_KIND_LIQUID_GLASS:
 		return "liquid-glass";
+	case THEME_KIND_IPOD:
+		return "ipod";
 	case THEME_KIND_CUSTOM:
 		return "custom";
 	case THEME_KIND_DARK:
@@ -1768,7 +1809,7 @@ bool theme_reload_custom(void) {
 }
 
 void theme_set_kind(theme_kind_t kind) {
-	if (kind < THEME_KIND_DARK || kind > THEME_KIND_CUSTOM) {
+	if (fixed_look || kind < THEME_KIND_DARK || kind > THEME_KIND_CUSTOM) {
 		return;
 	}
 	if (kind == THEME_KIND_CUSTOM && !theme_reload_custom()) {
@@ -1784,12 +1825,14 @@ void theme_set_kind(theme_kind_t kind) {
 		palette_amber.accent = custom_accent_color;
 		palette_oled.accent = custom_accent_color;
 		palette_glass.accent = custom_accent_color;
+		palette_ipod.accent = custom_accent_color;
 		palette_custom.accent = custom_accent_color;
 	} else {
 		palette_tokyo.accent = accent_index == 0 ? default_accent(THEME_KIND_TOKYO_NIGHT) : ACCENT_COLORS[accent_index];
 		palette_amber.accent = accent_index == 0 ? default_accent(THEME_KIND_AMBER_ON_BLACK) : ACCENT_COLORS[accent_index];
 		palette_oled.accent = accent_index == 0 ? default_accent(THEME_KIND_OLED) : ACCENT_COLORS[accent_index];
 		palette_glass.accent = accent_index == 0 ? default_accent(THEME_KIND_LIQUID_GLASS) : ACCENT_COLORS[accent_index];
+		palette_ipod.accent = accent_index == 0 ? default_accent(THEME_KIND_IPOD) : ACCENT_COLORS[accent_index];
 		palette_custom.accent = accent_index == 0 ? custom_accent : ACCENT_COLORS[accent_index];
 	}
 	rebuild_active();
@@ -1820,6 +1863,7 @@ void theme_set_accent(int index) {
 	palette_amber.accent = index == 0 ? default_accent(THEME_KIND_AMBER_ON_BLACK) : ACCENT_COLORS[index];
 	palette_oled.accent = index == 0 ? default_accent(THEME_KIND_OLED) : ACCENT_COLORS[index];
 	palette_glass.accent = index == 0 ? default_accent(THEME_KIND_LIQUID_GLASS) : ACCENT_COLORS[index];
+	palette_ipod.accent = index == 0 ? default_accent(THEME_KIND_IPOD) : ACCENT_COLORS[index];
 	palette_custom.accent = index == 0 ? custom_accent : ACCENT_COLORS[index];
 	rebuild_active(); // the tint is drawn from the accent, so it moves with it
 	apply_palette();
@@ -1843,6 +1887,7 @@ void theme_set_custom_accent(lv_color_t color) {
 	palette_amber.accent = color;
 	palette_oled.accent = color;
 	palette_glass.accent = color;
+	palette_ipod.accent = color;
 	palette_custom.accent = color;
 	rebuild_active();
 	apply_palette();

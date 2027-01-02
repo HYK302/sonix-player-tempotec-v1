@@ -2579,43 +2579,8 @@ static void build_library_page(gui_config_t *cfg) {
 	switcher_attach_back_gesture(library_screen);
 }
 
-static void build_display_page(gui_config_t *cfg) {
-	display_screen = lv_obj_create(NULL);
-	lv_obj_t *container = settingsrow_page(display_screen, cfg, "musicsettings_display_options");
-	settingsrow_title_corner_slots(settingsrow_page_title(display_screen), cfg, 0);
-
-	build_library_page(cfg);
-	settingsrow_add(container, "musicsettings_library", NULL, switch_screen_cb, library_screen);
-
-	// Whose name goes under the title on the now-playing page, in the control
-	// centre and on the screensaver: the album's artist, as the record is
-	// filed, or the track's own. Off by default -- see metadata_shown_artist().
-	settingsrow_toggle(container, "musicsettings_track_artist", &track_artist_switch, track_artist_cb);
-	option_note(container, "musicsettings_track_artist_note");
-	if (metadata_track_artist()) {
-		lv_obj_add_state(track_artist_switch, LV_STATE_CHECKED);
-	}
-
-	// The library lists open on what is playing: the track in All tracks, what
-	// it belongs to in the others.
-	settingsrow_toggle(container, "musicsettings_go_to_current", &go_to_current_switch, go_to_current_cb);
-	option_note(container, "musicsettings_go_to_current_note");
-	if (medialist_go_to_current()) {
-		lv_obj_add_state(go_to_current_switch, LV_STATE_CHECKED);
-	}
-
-	// The album carousel. Off by default: it is a second way into the records,
-	// not a replacement for the list, and the covers it draws are decoded at a
-	// size the lists never ask for -- so switching it on fills the thumbnail
-	// database with rather bigger pictures the first time it is flicked through.
-	if (addons_enabled("coverflow")) {
-		settingsrow_toggle(container, "cover_flow", &coverflow_switch, coverflow_cb);
-		option_note(container, "cover_flow_note");
-		if (coverflow_enabled()) {
-			lv_obj_add_state(coverflow_switch, LV_STATE_CHECKED);
-		}
-	}
-
+// The arrangements of the now-playing page and everything that dresses them.
+static void build_player_look(lv_obj_t *container) {
 	// How the now-playing page is arranged.
 	lv_obj_t *layout_pills = NULL;
 	settingsrow_pills(container, "musicsettings_player_layout", &layout_pills);
@@ -2728,6 +2693,49 @@ static void build_display_page(gui_config_t *cfg) {
 	settingsrow_toggle(container, "musicsettings_legacy_play", &legacy_play_switch, legacy_play_cb);
 	option_note(container, "musicsettings_legacy_play_note");
 	lv_obj_set_state(legacy_play_switch, LV_STATE_CHECKED, player_legacy_play_get());
+}
+
+static void build_display_page(gui_config_t *cfg) {
+	display_screen = lv_obj_create(NULL);
+	lv_obj_t *container = settingsrow_page(display_screen, cfg, "musicsettings_display_options");
+	settingsrow_title_corner_slots(settingsrow_page_title(display_screen), cfg, 0);
+
+	build_library_page(cfg);
+	settingsrow_add(container, "musicsettings_library", NULL, switch_screen_cb, library_screen);
+
+	// Whose name goes under the title on the now-playing page, in the control
+	// centre and on the screensaver: the album's artist, as the record is
+	// filed, or the track's own. Off by default -- see metadata_shown_artist().
+	settingsrow_toggle(container, "musicsettings_track_artist", &track_artist_switch, track_artist_cb);
+	option_note(container, "musicsettings_track_artist_note");
+	if (metadata_track_artist()) {
+		lv_obj_add_state(track_artist_switch, LV_STATE_CHECKED);
+	}
+
+	// The library lists open on what is playing: the track in All tracks, what
+	// it belongs to in the others.
+	settingsrow_toggle(container, "musicsettings_go_to_current", &go_to_current_switch, go_to_current_cb);
+	option_note(container, "musicsettings_go_to_current_note");
+	if (medialist_go_to_current()) {
+		lv_obj_add_state(go_to_current_switch, LV_STATE_CHECKED);
+	}
+
+	// The album carousel. Off by default: it is a second way into the records,
+	// not a replacement for the list, and the covers it draws are decoded at a
+	// size the lists never ask for -- so switching it on fills the thumbnail
+	// database with rather bigger pictures the first time it is flicked through.
+	if (addons_enabled("coverflow")) {
+		settingsrow_toggle(container, "cover_flow", &coverflow_switch, coverflow_cb);
+		option_note(container, "cover_flow_note");
+		if (coverflow_enabled()) {
+			lv_obj_add_state(coverflow_switch, LV_STATE_CHECKED);
+		}
+	}
+
+	// The iPod page has one arrangement and none of these parts.
+	if (!theme_is_fixed() || !bp_is_tempotec_v1()) {
+		build_player_look(container);
+	}
 
 	// Whether a start with a remembered track lands on the now-playing page
 	// rather than on the home screen. Read once, at startup (main.c).

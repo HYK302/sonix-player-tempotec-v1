@@ -22,6 +22,11 @@
 #include "src/gui/settings/bootpicpage.h"
 #include "src/gui/settings/glassbgpage.h"
 #include "src/gui/bluetooth/btsettings.h"
+#include "src/gui/library/cardmedia.h"
+#include "src/gui/shell/ipodhome.h"
+#include "src/gui/shell/wheel.h"
+#include "src/system/device/volumestep.h"
+#include "src/system/playback/device_state.h"
 #include "src/gui/shell/confirm.h"
 #include "src/gui/shell/corners.h"
 #include "src/gui/shell/glass.h"
@@ -547,8 +552,31 @@ static void modal_init(gui_config_t *cfg) {
 
 // --- notifications from the button threads ---
 
+// What covers the page without being a list: the lock screen, the clock, the
+// control centre, Cover Flow. The keys are the volume and play/pause there.
+static bool wheel_is_covered(void) {
+	return screensaver_is_visible() || chargeclock_is_visible() || quickpanel_is_open() || coverflow_is_open();
+}
+
 static void key_async_cb(void *user_data) {
 	gui_key_t key = (gui_key_t)(uintptr_t)user_data;
+
+	if (key == GUI_KEY_WHEEL_UP || key == GUI_KEY_WHEEL_DOWN) {
+		bool up = key == GUI_KEY_WHEEL_UP;
+		bool turned = !wheel_is_covered() && wheel_turn(!up);
+		input_set_wheel(turned); // a held key then repeats at the wheel's pace
+		if (turned) {
+			return;
+		}
+		device_state_change_volume_percent(volumestep_delta(up));
+		gui_notify_volume(device_state_get_volume_percent());
+		key = up ? GUI_KEY_VOL_UP : GUI_KEY_VOL_DOWN;
+	} else if (key == GUI_KEY_SELECT) {
+		if (!wheel_is_covered() && wheel_select()) {
+			return;
+		}
+		key = GUI_KEY_PLAY_PAUSE;
+	}
 
 	// The volume keys are not transport keys and belong to no page: the step
 	// itself was already taken in system.c. They are here only so the pet can
@@ -603,9 +631,22 @@ static void key_async_cb(void *user_data) {
 	case GUI_KEY_VOL_UP:
 	case GUI_KEY_VOL_DOWN:
 		break; // answered and returned at the top of this function
-	case GUI_KEY_BACK: switcher_navigate_back(); return;
+	case GUI_KEY_BACK:
+		if (screensaver_is_visible() || chargeclock_is_visible()) {
+			return; // not a page to leave, and the one under it is not in sight
+		}
+		if (confirm_visible()) {
+			confirm_cancel();
+		} else if (!wheel_dismiss()) {
+			switcher_navigate_back();
+		}
+		return;
 	case GUI_KEY_HOME: switcher_navigate_home(); return;
 	case GUI_KEY_PLAYER: player_sheet_open(true); return;
+	case GUI_KEY_WHEEL_UP:
+	case GUI_KEY_WHEEL_DOWN:
+	case GUI_KEY_SELECT:
+		break; // turned into one of the others at the top
 	}
 
 	switch (key) {
@@ -626,6 +667,9 @@ static void key_async_cb(void *user_data) {
 	case GUI_KEY_BACK:
 	case GUI_KEY_HOME:
 	case GUI_KEY_PLAYER:
+	case GUI_KEY_WHEEL_UP:
+	case GUI_KEY_WHEEL_DOWN:
+	case GUI_KEY_SELECT:
 		break; // handled before transport actions above
 	}
 }
@@ -674,6 +718,22 @@ static void plugins_hint_cb(lv_timer_t *timer) {
 	confirm_notice("plugins_first_run_title", "plugins_first_run_hint");
 }
 
+// Where the keys keep to the volume and to play/pause: pages that are not lists,
+// and have a use of their own for a tap. Asked as a page comes up and not once at
+// the start, the games being built when they are first opened.
+static void page_shown(lv_obj_t *screen, bool forward) {
+	lv_obj_t *const no_wheel[] = {
+		ebookreader_screen, gearboyplay_screen, flappybird_screen, game2048_screen, snake_screen, dino_screen,
+		petpage_screen,		calculator_screen,	videoplayer_screen, pictureview_screen,
+	};
+	for (size_t i = 0; i < sizeof(no_wheel) / sizeof(no_wheel[0]); i++) {
+		if (screen == no_wheel[i]) {
+			wheel_exempt(screen);
+		}
+	}
+	wheel_page_shown(screen, forward);
+}
+
 void gui_init(gui_config_t *cfg) {
 	// The Plugins switches are read before any page is built. A fresh install
 	// (no language chosen yet) gets the lean default set; an existing device
@@ -688,6 +748,7 @@ void gui_init(gui_config_t *cfg) {
 	iconset_set_card_root(cfg->sd_root_path);
 
 	// Colours first: every screen below styles itself from the active palette.
+	theme_fix_ipod();
 	theme_init();
 	// Then the saved icon set, if any: it publishes its glyph mode to the
 	// theme before any screen below asks what mode it draws in.
@@ -798,7 +859,15 @@ void gui_init(gui_config_t *cfg) {
 	// the screensaver, which is why they live on the system layer.
 	corners_init(cfg);
 
-	main_menu_init(cfg);
+	wheel_init();
+	switcher_set_page_hook(page_shown);
+	cardmedia_screen = lv_obj_create(NULL);
+	cardmedia_init(cfg);
+	if (theme_is_fixed()) {
+		ipodhome_init(cfg);
+	} else {
+		main_menu_init(cfg);
+	}
 
 	music_init(cfg);
 	if (addons_enabled("coverflow")) {
@@ -910,7 +979,9 @@ void gui_init(gui_config_t *cfg) {
 	bootpicpage_init(cfg); // after appearance: its Custom pill opens this page
 	glassbgpage_init(cfg); // after appearance: its glass Background row opens this page
 	iconsetpage_init(cfg);
-	themefilepage_init(cfg);
+	if (!theme_is_fixed()) {
+		themefilepage_init(cfg);
+	}
 	language_init(cfg);
 	libraryscan_init(cfg);
 	if (addons_enabled("mseb")) {
@@ -951,7 +1022,7 @@ void gui_init(gui_config_t *cfg) {
 		medialist_tracks_screen, medialist_albums_screen, audiobooks_screen, wireless_screen,
 		streaming_screen,		 radiopage_screen,	radiolist_screen,	radiosearch_screen,
 		morepage_screen,		 time_screen,		stream_screen,		weather_screen,
-		streamgenre_screen,
+		streamgenre_screen,	 cardmedia_screen,
 	};
 	for (size_t i = 0; i < sizeof(player_swipe_screens) / sizeof(player_swipe_screens[0]); i++) {
 		player_sheet_attach_drag(player_swipe_screens[i], true);
@@ -975,7 +1046,7 @@ void gui_init(gui_config_t *cfg) {
 		radiopage_screen,  radiolist_screen, radiosearch_screen,
 		dlna_screen,	   sonixlink_screen,	 morepage_screen,	  gearboypage_screen,
 		petpage_screen,	   time_screen,			 timer_screen,		  alarms_screen,	alarmedit_screen,
-		stream_screen,	   weather_screen,		 streamgenre_screen,
+		stream_screen,	   weather_screen,		 streamgenre_screen,  cardmedia_screen,
 	};
 	for (size_t i = 0; i < sizeof(back_swipe_screens) / sizeof(back_swipe_screens[0]); i++) {
 		switcher_attach_back_gesture(back_swipe_screens[i]);

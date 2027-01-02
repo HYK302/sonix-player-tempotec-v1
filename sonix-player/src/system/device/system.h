@@ -144,6 +144,10 @@ void input_set_key_lock(bool on);
 // working, and so does the headphone remote. Off until set.
 void input_set_skip_lock(bool on);
 
+// Whether the volume keys on the case have just moved along a list rather than
+// the volume, which sets how fast a held one repeats. See wheel.h.
+void input_set_wheel(bool on);
+
 // "Hold power for the menu": with it on -- the default -- holding the power key
 // brings up the power menu, and switching off or rebooting takes a slide to
 // confirm on the screen. With it off the same hold switches the player off

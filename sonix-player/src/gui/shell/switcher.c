@@ -173,6 +173,7 @@ bool switcher_history_contains(lv_obj_t *screen) {
 }
 
 static void load_screen(lv_obj_t *target_screen);
+static bool stepping_in; // the load under way is a step into a page
 
 // The mark is one of LVGL's four free per-object bits, so it costs nothing per
 // page and survives everything short of the body being deleted.
@@ -363,7 +364,7 @@ static void back_underlay_build(void) {
 	// drag lands on it -- every page except the main menu has one. The global
 	// floating button is busy riding the page being dragged, so the underlay
 	// carries a plain copy at the same spot.
-	if (target != main_menu_screen) {
+	if (target != main_menu_screen && !(going_to_player && player_hides_chevron())) {
 		lv_obj_t *chevron = lv_image_create(back_underlay);
 		lv_image_set_src(chevron, &icon_chevron_left);
 		// The same two placements as place_back_btn(): the player's own offset
@@ -637,6 +638,7 @@ void switch_screen(lv_obj_t *target_screen) {
 			// page's offset, so a long list is picked up where it was left
 			// and never where it was left the time before.
 			fresh_start_reset(target_screen);
+			stepping_in = true;
 		}
 	}
 
@@ -654,6 +656,10 @@ static bool page_has_no_chevron(lv_obj_t *screen) {
 	return screen == main_menu_screen || screen == libraryscan_screen || screen == audiobookscan_screen ||
 		   (screen && screen == chevron_hidden_on);
 }
+
+static void (*page_hook)(lv_obj_t *screen, bool forward);
+
+void switcher_set_page_hook(void (*hook)(lv_obj_t *screen, bool forward)) { page_hook = hook; }
 
 static void load_screen(lv_obj_t *target_screen) {
 	// Every page keeps the status bar. The player is not a page -- it slides
@@ -689,6 +695,10 @@ static void load_screen(lv_obj_t *target_screen) {
 	theme_notify_screen_shown(target_screen);
 
 	lv_screen_load(target_screen);
+	if (page_hook) {
+		page_hook(target_screen, stepping_in);
+	}
+	stepping_in = false;
 }
 
 // Pages that have something to say before they will let go of the chevron.
@@ -891,7 +901,7 @@ void back_btn_hide_on_screen(lv_obj_t *screen, bool hidden) {
 }
 
 // The one rule for the chevron's visibility, re-applied after any animation
-// completes: the open player always shows it, the pages in
+// completes: the open player shows it unless it says otherwise, the pages in
 // page_has_no_chevron() never do, every other page keeps it. Keeping this
 // idempotent and running it last means no unlucky ordering inside a transition
 // can leave a stray chevron painted on the menu, even for a single frame.
@@ -904,7 +914,7 @@ void back_btn_sync_visibility(void) {
 		return;
 	}
 	if (player_sheet_is_open()) {
-		lv_obj_set_hidden(back_btn, false);
+		lv_obj_set_hidden(back_btn, player_hides_chevron());
 		return;
 	}
 	if (page_has_no_chevron(lv_screen_active())) {
@@ -928,7 +938,7 @@ void back_btn_player_mode(bool in_player) {
 	if (chevron_forced_hidden) {
 		lv_obj_set_hidden(back_btn, true);
 	} else if (in_player) {
-		lv_obj_set_hidden(back_btn, false);
+		lv_obj_set_hidden(back_btn, player_hides_chevron());
 	} else if (page_has_no_chevron(lv_screen_active())) {
 		lv_obj_set_hidden(back_btn, true);
 	}

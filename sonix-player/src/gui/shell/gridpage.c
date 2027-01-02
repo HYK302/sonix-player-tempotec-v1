@@ -365,11 +365,11 @@ static bool gridpage_tokyo_icon(const char *label, const lv_image_dsc_t **icon, 
 	return false;
 }
 
-// Dark and Light give Jellyfin the same stacked-card artwork its Streaming
+// Dark, Light and iPod give Jellyfin the same stacked-card artwork its Streaming
 // and home-grid siblings wear. Custom in its default layout keeps flat icons.
 static void gridpage_classic_icon(const char *label, const lv_image_dsc_t **icon) {
 	theme_kind_t kind = theme_get_kind();
-	if (kind != THEME_KIND_DARK && kind != THEME_KIND_LIGHT) {
+	if (kind != THEME_KIND_DARK && kind != THEME_KIND_LIGHT && kind != THEME_KIND_IPOD) {
 		return;
 	}
 	if (!label || !icon) {

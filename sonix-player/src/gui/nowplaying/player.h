@@ -207,6 +207,10 @@ bool player_current_podcast_feed(long long *id_out, podcast_feed_t *feed_out);
 
 bool player_sheet_is_open(void);
 
+// Whether the player's page draws no chevron: the iPod theme's has a title bar
+// in its place, and a tap on that leaves. Over the words it is back.
+bool player_hides_chevron(void);
+
 // True while the gesture in progress has been claimed as a sideways drag. The
 // tap handlers on the pages behind check this so that swiping the player in
 // across a button does not also press it.

@@ -28,6 +28,7 @@
 #include "src/gui/shell/theme.h"
 #include "src/gui/streaming/streampage.h"
 #include "src/gui/time/time_icon.h"
+#include "src/gui/time/timepage.h"
 #include "src/gui/weather/weatherpage.h"
 #include "src/system/addons/addons.h"
 
@@ -64,6 +65,9 @@ static bool more_tokyo_icon(const char *label, const lv_image_dsc_t **icon, them
 	} else if (strcmp(label, "stream") == 0) {
 		*icon = &icon_radio_player;
 		*tone = THEME_SEMANTIC_AMBER;
+	} else if (strcmp(label, "time") == 0) {
+		*icon = &icon_time_glyph;
+		*tone = THEME_SEMANTIC_PURPLE;
 	} else if (strcmp(label, "weather") == 0) {
 		*icon = &icon_weather_glyph;
 		*tone = THEME_SEMANTIC_BLUE;
@@ -183,7 +187,7 @@ static const grid_entry_t MORE_ENTRIES[] = {
 	{"pet", &icon_menu_pet, NULL, petpage_open},
 };
 
-#define MORE_ENTRIES_MAX (sizeof(MORE_ENTRIES) / sizeof(MORE_ENTRIES[0]))
+#define MORE_ENTRIES_MAX (sizeof(MORE_ENTRIES) / sizeof(MORE_ENTRIES[0]) + 1)
 
 // The page's destinations for the settings in force now.
 //
@@ -215,9 +219,17 @@ static const char *more_addon_of(const char *label) {
 	return NULL;
 }
 
+// Whether the home screen shows Books where it would show Stream. The fixed
+// look's home screen never does, whatever was chosen for the tiled one.
+static bool more_books_on_home(void) { return !theme_is_fixed() && main_menu_books(); }
+
 static int more_entries_build(grid_entry_t *out, int max) {
 	int count = 0;
-	bool books_on_home = main_menu_books();
+	bool books_on_home = more_books_on_home();
+	// The fixed look's home screen has no place for Time: its first entry here.
+	if (theme_is_fixed() && count < max) {
+		out[count++] = (grid_entry_t){"time", &icon_time_menu, &time_screen, NULL};
+	}
 	int base_count = (int)(sizeof(MORE_ENTRIES) / sizeof(MORE_ENTRIES[0]));
 
 	for (int i = 0; i < base_count && count < max; i++) {
@@ -247,7 +259,7 @@ static void more_entries_refresh(void) {
 
 	grid_entry_t entries[MORE_ENTRIES_MAX];
 	int count = more_entries_build(entries, MORE_ENTRIES_MAX);
-	more_stream_shown = main_menu_books();
+	more_stream_shown = more_books_on_home();
 
 	if (more_grid) {
 		gridpage_replace_entries(more_grid, more_cfg, entries, count, more_grid_columns(count), MORE_GRID_ROWS);
@@ -263,7 +275,7 @@ static void more_entries_refresh(void) {
 // catch up, and only when the answer has actually changed.
 static void more_screen_loaded_cb(lv_event_t *e) {
 	(void)e;
-	if (more_stream_shown != main_menu_books()) {
+	if (more_stream_shown != more_books_on_home()) {
 		more_entries_refresh();
 	}
 }
@@ -283,13 +295,13 @@ void morepage_init(gui_config_t *cfg) {
 
 	grid_entry_t entries[MORE_ENTRIES_MAX];
 	int count = more_entries_build(entries, MORE_ENTRIES_MAX);
-	more_stream_shown = main_menu_books();
+	more_stream_shown = more_books_on_home();
 
 	// Dark and Light retain the established two-column grid. Tokyo Night uses a
 	// compact, single-column list whose rows share the Settings list styling.
 	more_grid = gridpage_build(morepage_screen, cfg, entries, count, more_grid_columns(count), MORE_GRID_ROWS, true);
 	if (bp_is_tempotec_v1()) {
-		more_list = settingsrow_page(morepage_screen, cfg, "more");
+		more_list = settingsrow_page(morepage_screen, cfg, theme_is_fixed() ? "extras" : "more");
 		player_sheet_attach_drag(more_list, true);
 		more_list_add_entries(entries, count);
 	} else {

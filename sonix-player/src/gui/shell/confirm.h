@@ -36,4 +36,7 @@ void confirm_close(void);
 // away, not the page itself.
 bool confirm_visible(void);
 
+// Answers the question on screen with its "no", as its Cancel button does.
+void confirm_cancel(void);
+
 #endif /* CONFIRM_H */

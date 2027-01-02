@@ -1233,11 +1233,8 @@ static void build_theme_previews(lv_obj_t *container, bool compact) {
 	appearance_preview_refresh();
 }
 
-void appearance_init(gui_config_t *cfg) {
-	snprintf(font_download_sd_root, sizeof(font_download_sd_root), "%s", cfg->sd_root_path ? cfg->sd_root_path : "");
-	const bool compact = cfg->screen_width < 320;
-	lv_obj_t *container = settingsrow_page(appearance_screen, cfg, "appearance");
-
+// The palettes to choose from, and the file behind the Custom one.
+static void build_theme_card(lv_obj_t *container, bool compact) {
 	// The theme card: the option's name on top, the choices below.
 	lv_obj_t *card = lv_obj_create(container);
 	lv_obj_set_width(card, lv_pct(100));
@@ -1278,6 +1275,7 @@ void appearance_init(gui_config_t *cfg) {
 	theme_buttons[THEME_KIND_OLED] = make_theme_choice(row, "appearance_oled", THEME_KIND_OLED, compact);
 	theme_buttons[THEME_KIND_LIQUID_GLASS] =
 		make_theme_choice(row, "appearance_liquid_glass", THEME_KIND_LIQUID_GLASS, compact);
+	theme_buttons[THEME_KIND_IPOD] = make_theme_choice(row, "appearance_ipod", THEME_KIND_IPOD, compact);
 	theme_buttons[THEME_KIND_CUSTOM] = make_theme_choice(row, "appearance_custom", THEME_KIND_CUSTOM, compact);
 
 	// Which Themes/*.ini file Custom wears, the way Boot picture names its
@@ -1287,12 +1285,10 @@ void appearance_init(gui_config_t *cfg) {
 	// extension, under the name each palette is known by.
 	settingsrow_add(container, "appearance_custom_theme", &custom_theme_value, switch_screen_cb,
 					 themefilepage_screen);
+}
 
-	// Which artwork the whole interface wears: Default, or a folder from
-	// Icons/ on the card. Like Custom theme, it opens a page of card choices;
-	// keep the two card-backed selectors together in Appearance.
-	settingsrow_add(container, "appearance_icon_set", &iconset_value, switch_screen_cb, iconsetpage_screen);
-
+// What can be changed about the chosen palette: its layout, accent and glass.
+static void build_palette_options(lv_obj_t *container, bool compact) {
 	// The original layout is a global override, independent of the palette.
 	original_layout_switch = NULL;
 	settingsrow_toggle(container, "appearance_original_layout", &original_layout_switch, original_layout_cb);
@@ -1353,7 +1349,6 @@ void appearance_init(gui_config_t *cfg) {
 		btn_accent[i] = make_accent_circle(accent_row, i, compact);
 	}
 
-	appearance_compact = compact;
 	btn_custom_accent = lv_btn_create(accent_card);
 	lv_obj_set_size(btn_custom_accent, lv_pct(100), compact ? 36 : 48);
 	lv_obj_set_style_radius(btn_custom_accent, compact ? 8 : 10, 0);
@@ -1451,17 +1446,40 @@ void appearance_init(gui_config_t *cfg) {
 	lv_obj_add_style(glass_artwork_note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(glass_artwork_note, &font_ui_22, 0);
 	lv_label_set_text(glass_artwork_note, tr("appearance_glass_artwork_note"));
+}
 
-	settingsrow_toggle(container, "appearance_hide_home_heading", &main_menu_heading_toggle, main_menu_heading_cb);
-	if (main_menu_hide_heading()) lv_obj_add_state(main_menu_heading_toggle, LV_STATE_CHECKED);
+void appearance_init(gui_config_t *cfg) {
+	snprintf(font_download_sd_root, sizeof(font_download_sd_root), "%s", cfg->sd_root_path ? cfg->sd_root_path : "");
+	const bool compact = cfg->screen_width < 320;
+	lv_obj_t *container = settingsrow_page(appearance_screen, cfg, "appearance");
 
-	main_menu_icons_card = settingsrow_toggle_slider(container, "appearance_main_menu_icons_only", MAIN_MENU_ICON_SCALE_STEPS,
-									 &main_menu_icons_toggle, &main_menu_icon_scale_value, &main_menu_icon_scale_slider,
-									 main_menu_icons_cb, main_menu_icon_scale_cb);
-	lv_slider_set_value(main_menu_icon_scale_slider, (main_menu_icon_scale() - MAIN_MENU_ICON_SCALE_MIN) / MAIN_MENU_ICON_SCALE_STEP, LV_ANIM_OFF);
-	main_menu_icon_scale_show();
-	settingsrow_toggle_slider_expanded(main_menu_icons_card, main_menu_icons_only());
-	if (main_menu_icons_only()) lv_obj_add_state(main_menu_icons_toggle, LV_STATE_CHECKED);
+	appearance_compact = compact;
+	// One look needs no page of palettes; see theme_fix_ipod().
+	if (!theme_is_fixed()) {
+		build_theme_card(container, compact);
+	}
+
+	// Which artwork the whole interface wears: Default, or a folder from
+	// Icons/ on the card. Like Custom theme, it opens a page of card choices;
+	// keep the two card-backed selectors together in Appearance.
+	settingsrow_add(container, "appearance_icon_set", &iconset_value, switch_screen_cb, iconsetpage_screen);
+
+	if (!theme_is_fixed()) {
+		build_palette_options(container, compact);
+	}
+
+	if (!theme_is_fixed()) { // what follows is about the tiled home screen
+		settingsrow_toggle(container, "appearance_hide_home_heading", &main_menu_heading_toggle, main_menu_heading_cb);
+		if (main_menu_hide_heading()) lv_obj_add_state(main_menu_heading_toggle, LV_STATE_CHECKED);
+
+		main_menu_icons_card = settingsrow_toggle_slider(container, "appearance_main_menu_icons_only", MAIN_MENU_ICON_SCALE_STEPS,
+										 &main_menu_icons_toggle, &main_menu_icon_scale_value, &main_menu_icon_scale_slider,
+										 main_menu_icons_cb, main_menu_icon_scale_cb);
+		lv_slider_set_value(main_menu_icon_scale_slider, (main_menu_icon_scale() - MAIN_MENU_ICON_SCALE_MIN) / MAIN_MENU_ICON_SCALE_STEP, LV_ANIM_OFF);
+		main_menu_icon_scale_show();
+		settingsrow_toggle_slider_expanded(main_menu_icons_card, main_menu_icons_only());
+		if (main_menu_icons_only()) lv_obj_add_state(main_menu_icons_toggle, LV_STATE_CHECKED);
+	}
 
 	// The two sheets, and which edge each is pulled from. Classic -- the control
 	// centre from the status bar, Cover Flow up from the main menu -- is what this
@@ -1489,10 +1507,12 @@ void appearance_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_font(swipe_up_home_note, &font_ui_22, 0);
 	lv_label_set_text(swipe_up_home_note, tr("appearance_swipe_up_home_note"));
 
-	settingsrow_toggle(container, "appearance_home_books", &main_menu_books_toggle, main_menu_books_cb);
-	if (main_menu_books()) lv_obj_add_state(main_menu_books_toggle, LV_STATE_CHECKED);
-	settingsrow_toggle(container, "appearance_home_browse", &main_menu_browse_toggle, main_menu_browse_cb);
-	if (main_menu_browse()) lv_obj_add_state(main_menu_browse_toggle, LV_STATE_CHECKED);
+	if (!theme_is_fixed()) {
+		settingsrow_toggle(container, "appearance_home_books", &main_menu_books_toggle, main_menu_books_cb);
+		if (main_menu_books()) lv_obj_add_state(main_menu_books_toggle, LV_STATE_CHECKED);
+		settingsrow_toggle(container, "appearance_home_browse", &main_menu_browse_toggle, main_menu_browse_cb);
+		if (main_menu_browse()) lv_obj_add_state(main_menu_browse_toggle, LV_STATE_CHECKED);
+	}
 
 	// Which picture the next power-on shows. Unlike every other choice on this
 	// page, it also goes into the flash marker the boot script reads, so it

@@ -1511,6 +1511,29 @@ void topbar_init(gui_config_t *cfg) {
 	theme_register_refresh(topbar_refresh_theme);
 }
 
+static lv_obj_t *bar_cover;
+static int32_t bar_height;
+
+lv_obj_t *topbar_cover(void) {
+	if (!bar_cover && top_bar) {
+		bar_height = lv_obj_get_style_height(top_bar, 0);
+		bar_cover = lv_obj_create(top_bar);
+		lv_obj_remove_style_all(bar_cover);
+		lv_obj_set_size(bar_cover, lv_pct(100), lv_pct(100));
+		lv_obj_set_clickable(bar_cover, false);
+		lv_obj_set_scrollable(bar_cover, false);
+		lv_obj_set_hidden(bar_cover, true);
+	}
+	return bar_cover;
+}
+
+void topbar_show_cover(int height) {
+	if (bar_cover) {
+		lv_obj_set_hidden(bar_cover, height <= 0);
+		lv_obj_set_height(top_bar, height > 0 ? height : bar_height);
+	}
+}
+
 bool topbar_is_hidden(void) { return top_bar && lv_obj_is_hidden(top_bar); }
 
 void topbar_set_battery_percent(bool shown) {

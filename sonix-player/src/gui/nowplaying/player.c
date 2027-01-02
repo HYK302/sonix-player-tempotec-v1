@@ -17,6 +17,7 @@
 #include "src/gui/nowplaying/hiresbadgeview.h"
 #include "src/gui/nowplaying/statusbarlayout.h"
 #include "src/gui/nowplaying/coverloader.h"
+#include "src/gui/nowplaying/ipodview.h"
 #include "src/gui/nowplaying/lyricsearch.h"
 #include "src/gui/nowplaying/playbutton.h"
 #include "src/gui/nowplaying/playerdeck.h"
@@ -81,6 +82,7 @@
 #include "src/system/core/utils.h"
 #include "src/system/audio/waveform.h"
 #include "src/system/net/wifi.h"
+#include "src/system/bluetooth/bluetooth.h"
 
 #include "lvgl/src/core/lv_obj_event_private.h"
 #include "lvgl/lvgl.h"
@@ -447,8 +449,21 @@ static bool player_status_color;
 static bool player_aam_blur;
 static bool layout_aam_now;		  // and for the sixth: the sleeve over the page, the media controls traded for it
 static bool layout_sticker_now;
+// The iPod theme's own page (ipodview.c). It is not one of the arrangements to
+// choose from: while that theme is on it stands in for whichever is chosen.
+static bool layout_ipod_now;
+static ipodview_t ipod;
+static lv_obj_t *player_top_edge; // the invisible strip the top sheets are pulled from
+static void ipod_put(bool on);
+static void ipod_names_sync(void);
+static void ipod_buttons_sync(void);
+static void ipod_live_sync(void);
+static void ipod_status_sync(bool playing);
+static void ipod_progress_sync(double seconds);
+// That page has a bar of its own, so the shell's is not wanted over it.
+static bool status_bar_shown(void) { return player_status_bar && !layout_ipod_now; }
 static int player_content_top(void) {
-	return player_status_bar && !layout_aam_now ? player_status_height : 0;
+	return status_bar_shown() && !layout_aam_now ? player_status_height : 0;
 }
 // Re-evaluate the shared bar whenever its player background changes.
 static void player_status_background_apply(void);
@@ -495,7 +510,7 @@ static uint32_t album_tone; // the sleeve's colour, 0 when there is no sleeve
 // Only the status icons take this colour. A missing cover must not keep
 // the colour belonging to the last track.
 static void player_status_color_apply(void) {
-	bool show = sheet_open && !layout_sticker_now && (player_status_bar || layout_aam_now) &&
+	bool show = sheet_open && !layout_sticker_now && (status_bar_shown() || layout_aam_now) &&
 		player_status_color && current_cover.pixels && album_tone;
 	topbar_set_player_color(show, lv_color_hex(album_tone));
 }
@@ -578,6 +593,7 @@ static bool cover_shape_poster;
 static bool cover_shape_aam;
 static bool cover_shape_vinyl;
 static bool cover_shape_sticker;
+static bool cover_shape_ipod; // the whole width again, as in Poster
 
 // Immersive asks for the blurred copy as the FOOT of the photograph, at the
 // size of the deck, rather than as the whole screen: it reflects the visible
@@ -589,7 +605,7 @@ static bool backdrop_is_band;
 // blurred sleeve through it, so on this board the screen-sized blur is not
 // wanted while Poster is in force: the sleeve itself covers everything above
 // the deck, and the deck covers the rest.
-static bool backdrop_fills_screen(void) { return layout_studio_now || (backdrop_full && !layout_poster_now && !layout_vinyl_now && !layout_sticker_now); }
+static bool backdrop_fills_screen(void) { return layout_studio_now || (backdrop_full && !layout_poster_now && !layout_vinyl_now && !layout_sticker_now && !layout_ipod_now); }
 
 static double current_total_length = 0; // cached from the last device_state snapshot, so slider math works between polls
 static char progress_label_text[32];
@@ -629,6 +645,7 @@ static void apply_connecting(void) {
 			lv_obj_remove_state(buttons[i], LV_STATE_DISABLED);
 		}
 	}
+	ipod_live_sync();
 }
 
 // The sleeve's placeholder mark shrinks with the cover; forward declarations
@@ -763,6 +780,8 @@ static void apply_live_mode(bool live) {
 		studio_empty_rescale();
 	}
 	sticker_pills_sync();
+	ipod_live_sync();
+	ipod_buttons_sync();
 }
 
 // Dresses the player for a book or for a track. Cheap and idempotent, like
@@ -873,6 +892,8 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 		studio_empty_rescale();
 	}
 	sticker_pills_sync();
+	ipod_live_sync();
+	ipod_buttons_sync();
 }
 
 // ---------------------------------------------------------------------------
@@ -1045,6 +1066,7 @@ static void apply_playback_status(audio_status_t status) {
 	lv_image_set_src(play_btn_icon,
 					 live_mode ? (playing ? &icon_stop : &icon_play) : (playing ? &icon_pause : &icon_play));
 	paint_play_button();
+	ipod_status_sync(playing);
 
 	// Keep polling either way, just less often when nothing is playing. The
 	// timer must never be paused here: a track change is briefly reported as
@@ -1224,6 +1246,7 @@ static void set_progress_label(double current_secs, double total_secs) {
 	// and on every track change, which is exactly when the answer can move.
 	update_queue_position();
 	sticker_seek_fit();
+	ipod_progress_sync(current_secs);
 }
 
 // The A-B loop points on the progress bar, drawn over it rather than as part
@@ -1318,6 +1341,7 @@ static void prefetch_next_cover(void);
 // when needed so the no-cover panel keeps following the selected palette.
 // Poster's fade, up or down with the sleeve it melts: see the Poster section.
 static void poster_fade_apply(void);
+static void ipod_cover_sync(void);
 
 // The picture at the width of the screen, and the note that stands in for it.
 //
@@ -1351,6 +1375,7 @@ static void cover_show(bool have_cover) {
 		lv_obj_set_style_bg_opa(cover_art_group, (!have_cover && !studio) || layout_sticker_now ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
 	}
 	poster_fade_apply(); // the melt at the sleeve's foot follows the picture
+	ipod_cover_sync();
 }
 
 static void set_over_cover(bool on) {
@@ -1469,7 +1494,7 @@ static void set_over_cover(bool on) {
 	}
 
 	// The floating chevron parks over the artwork's top-left corner.
-	back_btn_over_cover(on || layout_sticker_now);
+	back_btn_over_cover(on || layout_sticker_now || layout_ipod_now);
 
 	if (layout_sticker_now) {
 		back_btn_cover_tint(true, lv_color_hex(STICKER_YELLOW_HEX));
@@ -1936,7 +1961,7 @@ static bool backdrop_blur_wanted(void) { return !theme_is_oled(); }
 // The bar follows the ground of the chosen player layout independently of
 // whether album-colored icons are enabled.
 static void player_status_background_apply(void) {
-	bool visible = sheet_open && (player_status_bar || layout_aam_now);
+	bool visible = sheet_open && (status_bar_shown() || layout_aam_now);
 	bool layout_blur = visible && (layout_aam_now
 		? statusbarlayout_aam_uses_blur(player_aam_blur, backdrop_is_full)
 		: statusbarlayout_uses_blur(
@@ -1965,7 +1990,7 @@ static void full_backdrop_apply(void) {
 		return;
 	}
 	bool blur_wanted = layout_aam_now ? player_aam_blur : backdrop_blur_wanted();
-	bool have = !layout_vinyl_now && !layout_sticker_now && blur_wanted &&
+	bool have = !layout_vinyl_now && !layout_sticker_now && !layout_ipod_now && blur_wanted &&
 		current_backdrop.pixels != NULL && backdrop_is_full;
 	lv_image_set_src(studio_bg, have ? &current_backdrop.dsc : NULL);
 	lv_obj_set_hidden(studio_bg, !have);
@@ -2402,6 +2427,7 @@ static const lv_image_dsc_t *lyrics_backdrop(void) {
 
 // Keeps the title and artist at the top saying what the row below says.
 static void lyrics_head_sync(void) {
+	ipod_names_sync();
 	if (!lyrics_head || !song_title_label || !song_artist_label) {
 		return;
 	}
@@ -2417,9 +2443,11 @@ static void lyrics_look(bool on) {
 		lv_image_set_src(lyrics_overlay_bg, backdrop);
 		lv_obj_set_hidden(lyrics_overlay_bg, backdrop == NULL);
 	}
-	// A solid theme surface is used until the blurred cover is ready.
-	lv_obj_set_style_bg_color(lyrics_pane, backdrop ? lv_color_black() : theme()->cover_bg, 0);
-	lv_color_t ink = backdrop ? lv_color_white() : theme()->text_primary;
+	// A solid theme surface is used until the blurred cover is ready; on the
+	// iPod page that is black, the ground its bars stand on.
+	bool dark = backdrop || layout_ipod_now;
+	lv_obj_set_style_bg_color(lyrics_pane, dark ? lv_color_black() : theme()->cover_bg, 0);
+	lv_color_t ink = dark ? lv_color_white() : theme()->text_primary;
 	lv_obj_set_style_text_color(lyrics_view, ink, 0);
 	lv_obj_set_style_text_color(lyrics_note, ink, 0);
 	if (lyrics_find_icon) lv_obj_set_style_image_recolor(lyrics_find_icon, ink, 0);
@@ -2530,9 +2558,10 @@ static void lyrics_progress_apply(int32_t progress) {
 		// sleeve, so opening or dismissing the overlay changes neither it
 		// nor the chevron's place under it; only the column's geometry is
 		// re-measured in case the chevron moved for another reason.
-		topbar_set_hidden(!(layout_aam_now || player_status_bar));
+		topbar_set_hidden(!(layout_aam_now || status_bar_shown()));
 		back_btn_player_top_inset(layout_aam_now ? aam_chevron_inset() : player_content_top());
 		lyrics_overlay_geometry();
+		if (layout_ipod_now) back_btn_sync_visibility(); // its way back is drawn over the words only
 	}
 	// The header badge makes way for the lyrics' search button and star.
 	// While it is hidden, put the chevron back in the lyrics' left slot.
@@ -4751,7 +4780,7 @@ static void apply_art_shape(void) {
 		sticker_paint();
 		return;
 	}
-	bool edge = layout_immersive_now || layout_poster_now || layout_aam_now;
+	bool edge = layout_immersive_now || layout_poster_now || layout_aam_now || layout_ipod_now;
 	if (cover_art_group) {
 		lv_obj_set_style_radius(cover_art_group, edge ? 0 : radius, 0);
 		// Do not clip Waveform's pills at the edge of a circular sleeve.
@@ -4880,6 +4909,7 @@ static void apply_layout(void) {
 		}
 	}
 
+	ipod_put(layout_ipod_now);
 	if (layout_aam_now) {
 		aam_put(); // which places the words' page with it
 		// The page's own ground behind the header row: the same screen-sized
@@ -4918,7 +4948,7 @@ static void apply_layout(void) {
 	// Only while the sheet is actually up: the setting can be changed from a
 	// page the player is not on.
 	if (sheet_open) {
-		topbar_set_hidden(!(layout_aam_now || player_status_bar));
+		topbar_set_hidden(!(layout_aam_now || status_bar_shown()));
 		player_status_background_apply();
 		player_status_color_apply();
 		back_btn_player_top_inset(layout_aam_now ? aam_chevron_inset() : player_content_top());
@@ -4947,22 +4977,26 @@ static void update_layout(const device_state_t *state) {
 	// station.
 	bool local = playing_local_file(state);
 	bool lyrics = lyrics_wanted && local;
-	bool studio = layout_choice == PLAYER_LAYOUT_STUDIO;
-	bool immersive = layout_choice == PLAYER_LAYOUT_IMMERSIVE;
-	bool poster = layout_choice == PLAYER_LAYOUT_POSTER;
-	bool vinyl = layout_choice == PLAYER_LAYOUT_VINYL && bp_is_tempotec_v1();
-	bool sticker = layout_choice == PLAYER_LAYOUT_STICKER && bp_is_tempotec_v1();
+	// The iPod theme brings its own page, built on the standard arrangement.
+	bool ipod_page = theme_is_ipod() && bp_is_tempotec_v1();
+	player_layout_t choice = ipod_page ? PLAYER_LAYOUT_STANDARD : layout_choice;
+	bool studio = choice == PLAYER_LAYOUT_STUDIO;
+	bool immersive = choice == PLAYER_LAYOUT_IMMERSIVE;
+	bool poster = choice == PLAYER_LAYOUT_POSTER;
+	bool vinyl = choice == PLAYER_LAYOUT_VINYL && bp_is_tempotec_v1();
+	bool sticker = choice == PLAYER_LAYOUT_STICKER && bp_is_tempotec_v1();
 	// Album Art Max is measured for the 240x320 panel, and every number in it
 	// is one of that panel's. On the wide boards the choice is remembered but
 	// the page keeps the standard arrangement -- the same way Waveform falls
 	// back for a source with no file to draw.
-	bool aam = layout_choice == PLAYER_LAYOUT_ALBUM_ART_MAX && bp_is_tempotec_v1();
-	bool wave = layout_choice == PLAYER_LAYOUT_ALTERNATIVE && local;
+	bool aam = choice == PLAYER_LAYOUT_ALBUM_ART_MAX && bp_is_tempotec_v1();
+	bool wave = choice == PLAYER_LAYOUT_ALTERNATIVE && local;
 	bool alt = wave;
 	bool alt_changed = alt != layout_alt_now;
 
 	if (studio == layout_studio_now && immersive == layout_immersive_now && poster == layout_poster_now &&
 		aam == layout_aam_now && vinyl == layout_vinyl_now && sticker == layout_sticker_now &&
+		ipod_page == layout_ipod_now &&
 		alt == layout_alt_now && wave == layout_wave_now &&
 		lyrics == lyrics_allowed && alt_title_pill) {
 		return;
@@ -4973,6 +5007,7 @@ static void update_layout(const device_state_t *state) {
 	layout_aam_now = aam;
 	layout_vinyl_now = vinyl;
 	layout_sticker_now = sticker;
+	layout_ipod_now = ipod_page;
 	layout_alt_now = alt;
 	layout_wave_now = wave;
 	lyrics_allowed = addons_enabled("lyrics") && lyrics;
@@ -4993,7 +5028,8 @@ static void update_layout(const device_state_t *state) {
 	// wrong shape and the picture is asked for again. Only on a change of
 	// arrangement, which is a setting the user has just touched.
 	if ((studio != backdrop_is_studio || immersive != cover_shape_immersive || poster != cover_shape_poster ||
-		 aam != cover_shape_aam || vinyl != cover_shape_vinyl || sticker != cover_shape_sticker || alt_changed) &&
+		 aam != cover_shape_aam || vinyl != cover_shape_vinyl || sticker != cover_shape_sticker ||
+		 ipod_page != cover_shape_ipod || alt_changed) &&
 		cover_shown_path[0]) {
 		reload_cover(cover_shown_path);
 	}
@@ -5258,6 +5294,7 @@ static void reload_cover(const char *filepath) {
 		cover_shape_aam = layout_aam_now;
 		cover_shape_vinyl = layout_vinyl_now;
 		cover_shape_sticker = layout_sticker_now;
+		cover_shape_ipod = layout_ipod_now;
 		// The reflected band is cut from the foot of the visible crop.
 		// Full-screen backgrounds in other layouts remain upright.
 		cover_set_backdrop_upright(backdrop_is_full || backdrop_is_band);
@@ -5605,6 +5642,7 @@ static void player_refresh_theme(void) {
 
 	device_state_t state;
 	device_state_get(&state);
+	update_layout(&state); // the iPod theme's page comes and goes with it
 	refresh_cover(state.current_file);
 	// The same picture keeps its backdrop as it was, so whether the theme
 	// wants the V1's blur behind the page at all is asked again here.
@@ -6008,6 +6046,7 @@ static void update_fav_button(void) {
 	theme_icon_fit_scale(fav_btn_icon, favorite_icon, fav_drawn);
 	lv_obj_set_style_image_recolor(fav_btn_icon, favorite_color, 0);
 	lv_obj_set_style_image_recolor_opa(fav_btn_icon, LV_OPA_COVER, 0);
+	ipod_buttons_sync();
 }
 
 // The outcome of a Qobuz star, from the qobuzsync worker. Success says
@@ -6167,7 +6206,8 @@ static void update_hires_badge(const device_state_t *state) {
 				lv_obj_align(marks[i], LV_ALIGN_TOP_RIGHT, -BADGE_INSET, y);
 		}
 	}
-	bool show = hi && pos != PLAYER_HIRES_OFF && layout != PLAYER_LAYOUT_ALBUM_ART_MAX && layout != PLAYER_LAYOUT_STICKER;
+	bool show = hi && pos != PLAYER_HIRES_OFF && layout != PLAYER_LAYOUT_ALBUM_ART_MAX && layout != PLAYER_LAYOUT_STICKER &&
+		!layout_ipod_now;
 	// Vinyl art uses the saved corner in the header instead of on the sleeve.
 	bool use_header = show && art_shape == PLAYER_ART_VINYL &&
 		(layout == PLAYER_LAYOUT_STANDARD || layout == PLAYER_LAYOUT_ALTERNATIVE ||
@@ -6353,6 +6393,7 @@ static void update_speed_button(void) {
 		    	  	? theme_player_chrome_color(THEME_PLAYER_CHROME_PLAYBACK)
 		    	  	: theme()->accent);
 	lv_obj_set_style_text_color(speed_btn_label, color, 0);
+	ipod_buttons_sync();
 }
 
 static void speed_pick(void *user) {
@@ -6446,6 +6487,7 @@ static void update_repeat_button(void) {
 	lv_obj_set_style_image_recolor(repeat_btn_icon, color, 0);
 	lv_obj_set_style_image_recolor_opa(repeat_btn_icon,
 		(layout_sticker_now && playlist_get_mode() == PLAYBACK_MODE_NORMAL) ? LV_OPA_70 : LV_OPA_COVER, 0);
+	ipod_buttons_sync();
 }
 
 // Called when the current track finished on its own: advances the folder queue
@@ -6537,6 +6579,7 @@ static void update_progress(void) {
 	device_state_t state;
 	device_state_get(&state);
 	lv_obj_set_clickable(progress_slider, !subsonicstream_owns(state.current_file));
+	if (ipod.slider) lv_obj_set_clickable(ipod.slider, !subsonicstream_owns(state.current_file));
 
 	// The live source moves under the player: the station's own name comes
 	// with the connection, the on-air title arrives later and keeps changing,
@@ -7282,6 +7325,193 @@ static void progress_slider_event_cb(lv_event_t *e) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// The iPod theme's page. ipodview.c draws it; what it shows and what a finger
+// on it does is here, and is what the other arrangements' controls show and do.
+//
+// The original had its controls on the wheel, and here they are the keys on the
+// side. What has no key -- the favourite, the repeat mode, the menu -- is a row
+// that a tap on the lower panel lays over it for a few seconds.
+// ---------------------------------------------------------------------------
+#define IPOD_ROW_MS 6000
+
+static bool ipod_scrub; // a finger is on the bar
+static lv_timer_t *ipod_row_timer;
+
+static void ipod_cover_sync(void) {
+	if (layout_ipod_now) {
+		ipodview_set_cover(&ipod, current_cover.pixels ? &current_cover.dsc : NULL, theme()->cover_bg);
+	}
+}
+
+static void ipod_names_sync(void) {
+	if (!layout_ipod_now || !song_title_label || !song_artist_label) {
+		return;
+	}
+	ipodview_set_names(&ipod, lv_label_get_text(song_title_label), lv_label_get_text(song_artist_label));
+}
+
+static void ipod_buttons_sync(void) {
+	if (!layout_ipod_now) {
+		return;
+	}
+	bool spoken = audiobook_mode || podcast_mode;
+	ipodview_buttons_t b = {0};
+	if (!audiobook_mode) {
+		b.fav = lv_image_get_src(fav_btn_icon);
+		b.starred = b.fav == &icon_star_filled;
+	}
+	// A station has neither a queue nor a menu: see apply_live_mode().
+	if (!live_mode) {
+		if (spoken) {
+			b.speed = lv_label_get_text(speed_btn_label);
+		} else {
+			b.mode = lv_image_get_src(repeat_btn_icon);
+			b.mode_on = playlist_get_mode() != PLAYBACK_MODE_NORMAL;
+		}
+		b.more = lv_image_get_src(more_btn_icon);
+	}
+	ipodview_set_buttons(&ipod, &b);
+}
+
+static void ipod_live_sync(void) {
+	if (layout_ipod_now) {
+		ipodview_set_live(&ipod, live_mode, connecting_shown ? tr("connecting") : NULL);
+	}
+}
+
+// Nothing is asked of the radios for a page nobody is looking at.
+static void ipod_status_sync(bool playing) {
+	if (!layout_ipod_now || lv_obj_is_hidden(player_screen) || !power_screen_is_on()) {
+		return;
+	}
+	ipodmarks_status_t s;
+	ipodmarks_read(&s);
+	s.loaded = true;
+	s.playing = playing;
+	ipodview_set_status(&ipod, &s);
+}
+
+static void ipod_progress_sync(double seconds) {
+	if (layout_ipod_now && !ipod_scrub) {
+		ipodview_set_progress(&ipod, seconds - view_start, view_length, view_value(seconds));
+	}
+}
+
+static void ipod_slider_cb(lv_event_t *e) {
+	lv_event_code_t code = lv_event_get_code(e);
+	int value = lv_slider_get_value(ipod.slider);
+	if (code == LV_EVENT_PRESSED) {
+		ipod_scrub = true;
+		lv_timer_pause(progress_slider_timer); // as for the player's own bar
+		lv_timer_pause(smooth_timer);
+	} else if (code == LV_EVENT_VALUE_CHANGED && ipod_scrub) {
+		ipodview_set_progress(&ipod, view_seconds(value) - view_start, view_length, -1);
+	} else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+		ipod_scrub = false;
+		if (code == LV_EVENT_RELEASED && view_length > 0) {
+			device_state_seek(view_seconds(value));
+		}
+		lv_timer_resume(progress_slider_timer);
+	}
+}
+
+static void ipod_row_set(bool on);
+
+static void ipod_row_timer_cb(lv_timer_t *timer) {
+	(void)timer;
+	ipod_row_set(false);
+}
+
+// Up, or up for another while; or down.
+static void ipod_row_set(bool on) {
+	if (ipod_row_timer) {
+		lv_timer_delete(ipod_row_timer);
+		ipod_row_timer = NULL;
+	}
+	if (on) {
+		ipod_row_timer = lv_timer_create(ipod_row_timer_cb, IPOD_ROW_MS, NULL);
+	}
+	ipodview_show_row(&ipod, on);
+}
+
+static void ipod_row_used_cb(lv_event_t *e) {
+	(void)e;
+	if (layout_ipod_now && sheet_open) ipod_row_set(true);
+}
+
+// The gesture's finger came up where it went down.
+static bool ipod_tapped(void) {
+	lv_indev_t *indev = lv_indev_active();
+	if (!layout_ipod_now || !sheet_open || !indev || player_sheet_drag_active()) {
+		return false;
+	}
+	lv_point_t at;
+	lv_indev_get_point(indev, &at);
+	return LV_ABS(at.x - tap_from.x) < HOLD_SLOP_PX && LV_ABS(at.y - tap_from.y) < HOLD_SLOP_PX;
+}
+
+static void ipod_panel_cb(lv_event_t *e) {
+	(void)e;
+	if (ipod_tapped()) ipod_row_set(lv_obj_is_hidden(ipod.row));
+}
+
+static void ipod_artist_cb(lv_event_t *e) {
+	if (tap_leads_somewhere() && !podcast_mode) {
+		artist_tapped_cb(e);
+	} else {
+		ipod_panel_cb(e); // a station's line leads nowhere: it is panel like the rest
+	}
+}
+
+// The title bar is the way out, in the place of the chevron.
+static void ipod_bar_cb(lv_event_t *e) {
+	(void)e;
+	if (ipod_tapped() && tap_from.y < IPODVIEW_BAR_H + 4) player_sheet_close(true);
+}
+
+static void ipod_put(bool on) {
+	if (!ipod.panel) {
+		return;
+	}
+	lv_obj_set_hidden(player_menu, on);
+	ipodview_show(&ipod, on);
+	if (!on) {
+		ipod_row_set(false);
+		return;
+	}
+	lv_obj_move_foreground(ipod.bar);
+	lv_obj_move_foreground(ipod.panel);
+	lv_obj_move_foreground(ipod.edge[0]);
+	lv_obj_move_foreground(ipod.edge[1]);
+	lv_obj_move_foreground(player_top_edge);
+	ipod_cover_sync();
+	ipod_names_sync();
+	ipod_buttons_sync();
+	ipod_live_sync();
+	ipod_progress_sync(progress_anchor_secs);
+}
+
+static void ipod_build(void) {
+	ipodview_build(&ipod, player_screen);
+	player_sheet_attach_drag(ipod.panel, false);
+	tap_attach(ipod.panel, ipod_panel_cb);
+	player_sheet_attach_drag(ipod.row, false);
+	tap_attach(ipod.row, ipod_panel_cb);
+	player_sheet_attach_drag(ipod.artist, false);
+	tap_attach(ipod.artist, ipod_artist_cb);
+	lv_obj_add_event_cb(ipod.slider, ipod_slider_cb, LV_EVENT_ALL, NULL);
+
+	lv_obj_add_event_cb(ipod.fav_btn, fav_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(ipod.mode_btn, repeat_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(ipod.speed_btn, speed_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(ipod.more_btn, more_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *const buttons[] = {ipod.fav_btn, ipod.mode_btn, ipod.speed_btn, ipod.more_btn};
+	for (size_t i = 0; i < sizeof(buttons) / sizeof(buttons[0]); i++) {
+		lv_obj_add_event_cb(buttons[i], ipod_row_used_cb, LV_EVENT_CLICKED, NULL);
+	}
+}
+
 // The poll: collects finished artwork and reconciles the UI with playback.
 // Carries the bar and the shape of the track forward between polls.
 //
@@ -7700,6 +7930,8 @@ static void sheet_move_to(int x, bool animate) {
 
 bool player_sheet_is_open(void) { return sheet_open; }
 
+bool player_hides_chevron(void) { return layout_ipod_now && lyrics_progress == 0; }
+
 bool player_sheet_drag_active(void) { return drag_committed; }
 
 void player_sheet_open(bool animate) {
@@ -7719,6 +7951,7 @@ void player_sheet_open(bool animate) {
 	}
 	sheet_open = true;
 	back_btn_player_mode(true);
+	if (layout_ipod_now) lv_timer_ready(progress_slider_timer); // its bar is as old as the last poll
 
 	// Explicitly the bottom-most thing on the top layer: it covers the page it
 	// slides over, while the status bar and the floating back button stay drawn
@@ -7736,7 +7969,7 @@ void player_sheet_open(bool animate) {
 	// chevron and the format line are aligned from. The chevron moves under
 	// it for the same reason (see apply_layout). The words follow the same
 	// setting as the sleeve, so they change nothing here either.
-	topbar_set_hidden(!(layout_aam_now || player_status_bar));
+	topbar_set_hidden(!(layout_aam_now || status_bar_shown()));
 	player_status_background_apply();
 	player_status_color_apply();
 	back_btn_player_top_inset(layout_aam_now ? aam_chevron_inset() : player_content_top());
@@ -8447,6 +8680,7 @@ static bool sticker_take_back(void) {
 
 static int compact_sleeve_top(void) {
 	if (layout_sticker_now) return sticker_box().art_y;
+	if (layout_ipod_now) return IPODVIEW_BAR_H;
 	return layout_vinyl_now ? VINYL_TOP : layout_alt_now ? COMPACT_SLEEVE_TOP
 						  : (back_btn_centre_y() - player_content_top()) - bp_header_button_size() / 2 + COMPACT_CHEVRON_INSET_TOP;
 }
@@ -8457,6 +8691,7 @@ static int compact_sleeve_top(void) {
 static int compact_sleeve_side(void) {
 	if (layout_vinyl_now) return vinyl_box().art_side;
 	if (layout_sticker_now) return sticker_box().art_side;
+	if (layout_ipod_now) return IPODVIEW_ART;
 	int bottom = layout_alt_now ? COMPACT_SLEEVE_MARGIN : COMPACT_STANDARD_SLEEVE_MARGIN;
 	int side = LV_MIN(cover_box_w - 2 * COMPACT_SLEEVE_SIDE_MARGIN, cover_box_h - compact_sleeve_top() - bottom);
 	if (side < 64) {
@@ -8626,6 +8861,7 @@ static void player_apply_geometry(bool force) {
 	}
 
 	int want_menu = layout_sticker_now ? sticker_box().deck_h
+									 : layout_ipod_now ? IPODVIEW_PANEL_H
 									 : layout_vinyl_now ? (int)lv_obj_get_height(player_screen) - vinyl_box().deck_y
 									 : compact_deck_height(layout_alt_now);
 	if (want_menu == menu_height && !force && !layout_vinyl_now && !layout_sticker_now) {
@@ -8675,6 +8911,12 @@ static void player_apply_geometry(bool force) {
 }
 
 // Builds the player sheet: artwork, controls and the poll that drives them.
+// One callback for both: the table of them is short (FONTS_CHANGE_CALLBACKS).
+static void player_fonts_changed(void) {
+	vinyl_hires_fit();
+	ipodview_fonts_changed(&ipod);
+}
+
 void player_init(gui_config_t *cfg) {
 	// The artwork decodes on the shared worker; make sure it exists before
 	// the first track can be started. Safe to call more than once.
@@ -9546,6 +9788,8 @@ void player_init(gui_config_t *cfg) {
 	aam_build();
 	sticker_view_build(&sticker_view, player_screen, cover_panel, play_btn);
 
+	if (compact) ipod_build(); // the iPod theme's page, hidden under any other
+
 	// Last, so it is above the artwork: an invisible strip exactly where the
 	// status bar would be, owning the pull-down that brings the sheet in.
 	lv_obj_t *top_edge = lv_obj_create(player_screen);
@@ -9562,6 +9806,8 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_add_event_cb(top_edge, player_top_sheet_pull_cb, LV_EVENT_RELEASED, NULL);
 	lv_obj_add_event_cb(top_edge, player_top_sheet_pull_cb, LV_EVENT_PRESS_LOST, NULL);
 	lv_obj_move_foreground(top_edge);
+	tap_attach(top_edge, ipod_bar_cb);
+	player_top_edge = top_edge;
 
 	// The backdrop over a loaded cover is always the dark treatment -- same
 	// look in both themes; only the no-cover panel follows the theme.
@@ -9573,7 +9819,8 @@ void player_init(gui_config_t *cfg) {
 	int saved_shape = (int)config_get_int("screen", "player_art_shape", PLAYER_ART_ROUNDED);
 	art_shape = saved_shape >= PLAYER_ART_ROUNDED && saved_shape <= PLAYER_ART_VINYL
 		? (player_art_shape_t)saved_shape : PLAYER_ART_ROUNDED;
-	cover_tint = config_get_bool("screen", "player_cover_tint", false);
+	// No switch is offered for it beside the one look, so none is obeyed.
+	cover_tint = !theme_is_fixed() && config_get_bool("screen", "player_cover_tint", false);
 	play_legacy = config_get_bool("screen", "player_legacy_play", false);
 	paint_play_button(); // the button was built before the setting was read
 	aam_leftie = config_get_bool("screen", "player_aam_leftie", false);
@@ -9596,9 +9843,10 @@ void player_init(gui_config_t *cfg) {
 	layout_aam_now = false;
 	layout_vinyl_now = false;
 	layout_sticker_now = false;
+	layout_ipod_now = false;
 	apply_layout();
 
-	fonts_register_change(vinyl_hires_fit);
+	fonts_register_change(player_fonts_changed);
 	theme_register_refresh(player_refresh_theme);
 }
 

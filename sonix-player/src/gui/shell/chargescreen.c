@@ -88,8 +88,14 @@
 // way, as they always were. The gradient's top is the accent a fingerprint
 // lighter; the bottom is the accent itself.
 #define ACCENT_HI_MIX 70 // of 255, towards white, for the fill's top stop
+
+static bool charge_classic(void) {
+	theme_kind_t kind = theme_get_kind();
+	return kind == THEME_KIND_DARK || kind == THEME_KIND_LIGHT || kind == THEME_KIND_IPOD;
+}
+
 static void charge_fill_colors(int percent, lv_color_t *hi, lv_color_t *base) {
-	bool classic = theme_get_kind() == THEME_KIND_DARK || theme_get_kind() == THEME_KIND_LIGHT;
+	bool classic = charge_classic();
 	if (percent <= 10) {
 		*hi = CHARGE_RED_HI;
 		*base = CHARGE_RED;
@@ -261,7 +267,7 @@ void chargescreen_build(lv_display_t *disp) {
 	// the added palettes draw from the active one, which the dynamic tint has
 	// already had a chance to shape (see theme_resolve_boot_palette()). The
 	// battery bar itself keeps its semantic green/amber/red in every palette.
-	bool classic = theme_get_kind() == THEME_KIND_DARK || theme_get_kind() == THEME_KIND_LIGHT;
+	bool classic = charge_classic();
 	const theme_palette_t *pal = theme();
 	lv_color_t col_bg = classic ? lv_color_black() : pal->screen_bg;
 	lv_color_t col_shell = classic ? CHARGE_SHELL : pal->text_primary;

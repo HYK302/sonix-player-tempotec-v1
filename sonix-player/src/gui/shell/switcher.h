@@ -41,6 +41,10 @@ void switcher_attach_back_gesture(lv_obj_t *screen);
 // player_sheet_drag_active().
 bool switcher_back_drag_active(void);
 void back_btn_cb(lv_event_t *e);
+
+// Told of every page as it comes up, and whether it was stepped into or come
+// back to.
+void switcher_set_page_hook(void (*hook)(lv_obj_t *screen, bool forward));
 void switcher_navigate_back(void);
 void switcher_navigate_home(void);
 void switch_screen_cb(lv_event_t *e);

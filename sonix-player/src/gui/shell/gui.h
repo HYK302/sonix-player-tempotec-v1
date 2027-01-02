@@ -123,6 +123,12 @@ typedef enum {
 	GUI_KEY_BACK,
 	GUI_KEY_HOME,
 	GUI_KEY_PLAYER,
+	// The keys on the case with the screen on, where they are the iPod's wheel
+	// and its button: see wheel.h. On a page that is not a list they come down to
+	// the volume and to play/pause after all.
+	GUI_KEY_WHEEL_UP,
+	GUI_KEY_WHEEL_DOWN,
+	GUI_KEY_SELECT,
 } gui_key_t;
 
 void gui_notify_key(gui_key_t key);
